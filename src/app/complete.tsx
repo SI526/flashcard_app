@@ -1,6 +1,9 @@
 import CelebrationToast from "@/components/CelebrationToast";
+import { GearIcon } from "@/components/Icons";
 import PageBackground from "@/components/PageBackground";
-import { ORANGE, WHITE } from "@/constants/theme";
+import StudySettings from "@/components/StudySettings";
+import { ERROR_RED, ORANGE, TEXT_BLACK, WHITE } from "@/constants/theme";
+import { useCardOrientation } from "@/hooks/useCardOrientation";
 import { useDecks } from "@/store/decks";
 import { router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
@@ -11,18 +14,33 @@ import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context"
 // moves down just enough to stay clear of the clock and battery.
 const SCREEN_TOP = 50;
 
-// Shown after every card in a study session is marked known. Matches the
-// session-complete screen in the designers' Figma Make prototype: a celebration
-// toast with the mascot, then a summary card.
+// Score box colors (Sprint 4 mockup: "Completed Deck" screenshots).
+const KNOWN_GREEN = "#34A853";
+const KNOWN_BACKGROUND = "#EAF6EC";
+const LEARNING_BACKGROUND = "#FDECEC";
+
+// Card ids passed between screens as one comma-separated route param.
+function parseIds(param: string | undefined): string[] {
+  return param ? param.split(",").filter(Boolean) : [];
+}
+
+// Shown once every card in a study session is marked Know or Still learning.
+// A celebration toast with the mascot, then a summary card with the final counts:
+//   All known:            "You've reviewed all N cards" + Restart All Flashcards.
+//   Some still learning:  "Keep studying!" + Keep Reviewing N Terms + Restart All.
 export default function Complete() {
-  // The deck id comes from study.tsx, so this page knows which deck was finished.
-  // `lastCardId` is the card answered last in the study session.
-  // `mode` is "starred" after a "Study starred" session.
-  const { id, lastCardId, mode } = useLocalSearchParams<{
+  // From study.tsx: the deck id, which cards were marked Know / Still learning,
+  // and `lastCardId`, the card answered last. `cards` is set after a Keep
+  // Reviewing session (its cards). `mode` is "starred" after "Study starred".
+  const params = useLocalSearchParams<{
     id: string;
     lastCardId?: string;
     mode?: string;
+    known?: string;
+    learning?: string;
+    cards?: string;
   }>();
+  const { id, lastCardId, mode } = params;
   const { getDeck, updateStatus } = useDecks();
   const deck = getDeck(id);
   const insets = useSafeAreaInsets();
@@ -30,8 +48,17 @@ export default function Complete() {
   // stay clear of the home indicator and screen edges).
   const screenTop = { paddingTop: Math.max(SCREEN_TOP, insets.top) };
   const [celebrating, setCelebrating] = useState(true);
+  const [showingSettings, setShowingSettings] = useState(false);
+  const orientation = useCardOrientation();
 
-  // Replacing this page with a new Study screen starts the session over from card 1.
+  // Only cards still in the deck (one could have been deleted since).
+  const inDeck = (ids: string[]) =>
+    ids.filter((cardId) => deck?.cards.some((card) => card.id === cardId));
+  const known = inDeck(parseIds(params.known));
+  const learning = inDeck(parseIds(params.learning));
+  const total = known.length + learning.length;
+
+  // Replacing this page with a new Study screen starts the whole deck over from card 1.
   // Passing the same id keeps the same deck; `restarted` shows "Session restarted".
   // Restarting also sets the deck back to "Not started" until the first card is flipped.
   function restart() {
@@ -39,12 +66,27 @@ export default function Complete() {
     router.replace({ pathname: "/study", params: { id, restarted: "1" } });
   }
 
-  // Reopens Study on the last card answered, with the other cards still done.
-  // If there's no last card (e.g. it was deleted), it starts over like Restart.
+  // A new session with only the cards marked Still learning.
+  function keepReviewing() {
+    router.replace({ pathname: "/study", params: { id, cards: learning.join(",") } });
+  }
+
+  // Reopens Study on the last card answered, with the other cards keeping their
+  // marks. If there's no last card (e.g. it was deleted), it starts over like Restart.
   function backToLastQuestion() {
+    if (!lastCardId) {
+      restart();
+      return;
+    }
     router.replace({
       pathname: "/study",
-      params: lastCardId ? { id, lastCardId } : { id },
+      params: {
+        id,
+        lastCardId,
+        known: known.join(","),
+        learning: learning.join(","),
+        ...(params.cards ? { cards: params.cards } : {}),
+      },
     });
   }
 
@@ -124,17 +166,30 @@ export default function Complete() {
     );
   }
 
-  // A session only ends once every card is marked known.
-  const total = deck.cards.length;
-  const known = total;
+  const allKnown = learning.length === 0;
+  const cardsWord = (count: number) => (count === 1 ? "card" : "cards");
 
   return (
     <PageBackground>
       <SafeAreaView edges={["bottom", "left", "right"]} style={[styles.screen, screenTop]}>
-        <View style={styles.header}>
-          <Pressable role="button" onPress={exit} style={styles.exitButton}>
-            <Text style={styles.buttonText}>Finish</Text>
-          </Pressable>
+        {/* Deck name on the left; Settings and Exit on the right, like the study screen */}
+        <View style={styles.titleHeader}>
+          <Text role="heading" numberOfLines={1} style={styles.deckTitle}>
+            {deck.title}
+          </Text>
+          <View style={styles.headerButtons}>
+            <Pressable
+              role="button"
+              accessibilityLabel="Study settings"
+              onPress={() => setShowingSettings(true)}
+              style={({ pressed }) => [styles.settingsButton, pressed && styles.pressed]}
+            >
+              <GearIcon color={ORANGE} />
+            </Pressable>
+            <Pressable role="button" onPress={exit} style={styles.exitButton}>
+              <Text style={styles.buttonText}>Exit</Text>
+            </Pressable>
+          </View>
         </View>
 
         {/* Earlier Complete page design (progress bar + "Restart Flashcards"), kept
@@ -176,36 +231,74 @@ export default function Complete() {
         <ScrollView contentContainerStyle={styles.body}>
           {celebrating && (
             <CelebrationToast
-              message="Session complete! Nice work!"
+              message="All cards reviewed! Nice work!"
               onDismiss={() => setCelebrating(false)}
             />
           )}
 
           <View style={styles.card}>
-            <Text style={styles.eyebrow}>Study session</Text>
             <Text role="heading" style={styles.title}>
-              You finished all {total} {total === 1 ? "card" : "cards"}
+              {allKnown ? `You’ve reviewed all ${total} ${cardsWord(total)} 🤩` : "Keep studying!"}
             </Text>
             <Text style={styles.text}>
               Your progress is saved. Take a moment to enjoy the win.
             </Text>
 
-            <View
-              style={styles.score}
-              accessible
-              accessibilityLabel={`${known} ${known === 1 ? "card" : "cards"} known`}
-            >
-              <Text style={styles.scoreNumber}>{known}</Text>
-              <Text style={styles.scoreLabel}>{known === 1 ? "card" : "cards"} known</Text>
+            {/* Final counts; together they add up to every card in the session */}
+            <View style={styles.scores}>
+              {!allKnown && (
+                <View
+                  style={[styles.score, styles.scoreLearning]}
+                  accessible
+                  accessibilityLabel={`${learning.length} ${cardsWord(learning.length)} still learning`}
+                >
+                  <Text style={[styles.scoreNumber, styles.scoreNumberLearning]}>
+                    {learning.length}
+                  </Text>
+                  <Text style={[styles.scoreLabel, styles.scoreLabelLearning]}>
+                    {cardsWord(learning.length)} still learning
+                  </Text>
+                </View>
+              )}
+              <View
+                style={[styles.score, styles.scoreKnown]}
+                accessible
+                accessibilityLabel={`${known.length} ${cardsWord(known.length)} known`}
+              >
+                <Text style={[styles.scoreNumber, styles.scoreNumberKnown]}>{known.length}</Text>
+                <Text style={[styles.scoreLabel, styles.scoreLabelKnown]}>
+                  {cardsWord(known.length)} known
+                </Text>
+              </View>
             </View>
 
-            <Pressable
-              role="button"
-              onPress={restart}
-              style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
-            >
-              <Text style={styles.buttonText}>Start a new session</Text>
-            </Pressable>
+            {/* Keep Reviewing first when there's something left to learn; Restart
+                All Flashcards is then the outlined second choice */}
+            <View style={styles.buttons}>
+              {!allKnown && (
+                <Pressable
+                  role="button"
+                  onPress={keepReviewing}
+                  style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}
+                >
+                  <Text style={styles.buttonText}>
+                    Keep Reviewing {learning.length} {learning.length === 1 ? "Term" : "Terms"}
+                  </Text>
+                </Pressable>
+              )}
+              <Pressable
+                role="button"
+                onPress={restart}
+                style={({ pressed }) => [
+                  allKnown ? styles.primaryButton : [styles.secondaryButton, styles.stackedButton],
+                  pressed && styles.pressed,
+                ]}
+              >
+                <Text style={allKnown ? styles.buttonText : styles.secondaryButtonText}>
+                  Restart All Flashcards
+                </Text>
+              </Pressable>
+            </View>
 
             <Pressable
               role="button"
@@ -216,6 +309,18 @@ export default function Complete() {
             </Pressable>
           </View>
         </ScrollView>
+
+        <StudySettings
+          visible={showingSettings}
+          onClose={() => {
+            setShowingSettings(false);
+            orientation.clearError();
+          }}
+          termFirst={orientation.termFirst}
+          onChangeOrientation={orientation.changeOrientation}
+          orientationError={orientation.error}
+          onRestart={restart}
+        />
       </SafeAreaView>
     </PageBackground>
   );
@@ -232,6 +337,34 @@ const styles = StyleSheet.create({
   header: {
     // Finish on the right
     alignItems: "flex-end",
+  },
+  // Deck name on the left, Settings + Exit on the right (same as the study screen).
+  titleHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 16,
+  },
+  deckTitle: {
+    flexShrink: 1,
+    color: TEXT_BLACK,
+    fontFamily: "Inter_600SemiBold",
+    fontSize: 18,
+    lineHeight: 24,
+  },
+  headerButtons: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+  },
+  settingsButton: {
+    height: 40,
+    padding: 8,
+    justifyContent: "center",
+    alignItems: "center",
+    borderRadius: 12,
+    borderWidth: 1.5,
+    borderColor: ORANGE,
   },
   exitButton: {
     width: 85,
@@ -264,6 +397,7 @@ const styles = StyleSheet.create({
     boxShadow: "0 24px 80px rgba(101, 46, 8, 0.1)",
   },
   eyebrow: {
+    marginBottom: 10, // above the title (starred version)
     color: "#A14505",
     fontFamily: "Inter_500Medium",
     fontSize: 11,
@@ -272,7 +406,6 @@ const styles = StyleSheet.create({
     textTransform: "uppercase",
   },
   title: {
-    marginTop: 10,
     color: "#131927",
     textAlign: "center",
     fontFamily: "Inter_600SemiBold",
@@ -287,25 +420,59 @@ const styles = StyleSheet.create({
     fontSize: 14,
     lineHeight: 21,
   },
-  score: {
-    width: 150,
+  // The count boxes: one full-width box when everything is known, or two side
+  // by side (still learning on the left, known on the right).
+  scores: {
+    alignSelf: "stretch",
+    flexDirection: "row",
+    gap: 12,
     marginVertical: 28,
-    padding: 18,
+  },
+  score: {
+    flex: 1,
+    paddingVertical: 18,
+    paddingHorizontal: 8,
     alignItems: "center",
-    borderRadius: 18,
-    backgroundColor: "#FFF2E6",
+    borderRadius: 16,
+    borderWidth: 1,
+  },
+  scoreKnown: {
+    borderColor: KNOWN_GREEN,
+    backgroundColor: KNOWN_BACKGROUND,
+  },
+  scoreLearning: {
+    borderColor: ERROR_RED,
+    backgroundColor: LEARNING_BACKGROUND,
   },
   scoreNumber: {
-    color: "#8E3B03",
     fontFamily: "Inter_600SemiBold",
-    fontSize: 34,
+    fontSize: 32,
     lineHeight: 40,
   },
+  scoreNumberKnown: {
+    color: KNOWN_GREEN,
+  },
+  scoreNumberLearning: {
+    color: ERROR_RED,
+  },
   scoreLabel: {
-    color: "#8E3B03",
+    textAlign: "center",
     fontFamily: "Inter_400Regular",
-    fontSize: 11,
-    lineHeight: 14,
+    fontSize: 12,
+    lineHeight: 16,
+  },
+  scoreLabelKnown: {
+    color: KNOWN_GREEN,
+  },
+  scoreLabelLearning: {
+    color: ERROR_RED,
+  },
+  // Keep Reviewing and Restart All Flashcards, full width, one above the other.
+  buttons: {
+    alignSelf: "stretch",
+  },
+  stackedButton: {
+    marginTop: 12,
   },
   primaryButton: {
     minHeight: 48,

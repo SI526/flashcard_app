@@ -60,6 +60,12 @@ create table if not exists public.study_sessions (
   primary key (user_id, deck_id)
 );
 
+-- Which cards in a saved session were marked "Know" and which "Still learning",
+-- so a resumed session keeps both counts. (alter table, so databases made before
+-- these columns existed get them too)
+alter table public.study_sessions add column if not exists known    jsonb not null default '[]'::jsonb;
+alter table public.study_sessions add column if not exists learning jsonb not null default '[]'::jsonb;
+
 -- ─── Access ─────────────────────────────────────────────────────────────
 
 -- We turned off "automatically expose new tables", so logged-in users need

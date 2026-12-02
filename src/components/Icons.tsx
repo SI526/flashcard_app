@@ -1,5 +1,5 @@
 import type { ColorValue } from "react-native";
-import Svg, { Path } from "react-native-svg";
+import Svg, { Circle, Path } from "react-native-svg";
 
 // All app icons, drawn from the designers' Figma SVGs so they look the same on
 // iOS, Android, and web. Pass `color` from where the icon is used (the tab bar
@@ -285,6 +285,31 @@ export function AccountsCenterIcon({ color, size = 20 }: IconProps) {
         stroke={color}
         {...thickStroke}
       />
+    </Svg>
+  );
+}
+
+// Three dots in a row, for a "More" menu button.
+export function MoreIcon({ color, size = 24 }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill={color}>
+      <Circle cx="5" cy="12" r="1.75" />
+      <Circle cx="12" cy="12" r="1.75" />
+      <Circle cx="19" cy="12" r="1.75" />
+    </Svg>
+  );
+}
+
+// A circular arrow, for "Reset progress".
+export function ResetIcon({ color, size = 24 }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path
+        d="M21.1679 8C19.6247 4.46819 16.1006 2 12 2C6.47715 2 2 6.47715 2 12C2 17.5228 6.47715 22 12 22C17.5228 22 22 17.5228 22 12"
+        stroke={color}
+        {...stroke}
+      />
+      <Path d="M17 8H21.4C21.7314 8 22 7.73137 22 7.4V3" stroke={color} {...stroke} />
     </Svg>
   );
 }

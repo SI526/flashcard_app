@@ -28,6 +28,7 @@ type DeckStore = {
   getDeck: (id: string) => Deck | undefined;
   updateDeck: (deckId: string, changes: { title: string; description: string }) => Promise<void>;
   updateStatus: (deckId: string, status: DeckStatus) => Promise<void>;
+  deleteDeck: (deckId: string) => Promise<void>;
   addCard: (deckId: string, card: NewCard) => Promise<string>;
   updateCard: (
     deckId: string,
@@ -161,6 +162,16 @@ export function DeckProvider({ children }: { children: ReactNode }) {
     );
   }
 
+  // Deletes a deck in Supabase first; its cards and saved study session go with it
+  // (on delete cascade). If that fails, the deck stays and this throws.
+  async function deleteDeck(deckId: string) {
+    const { data, error } = await supabase.from("decks").delete().eq("id", deckId).select("id");
+    if (error) throw new Error(error.message);
+    // Nothing deleted (e.g. not allowed): treat it as a failure, not a success.
+    if (data.length === 0) throw new Error("The deck wasn’t deleted.");
+    setDecks((previousDecks) => previousDecks.filter((deck) => deck.id !== deckId));
+  }
+
   // Saves a new card at the end of the deck, then returns its id.
   // Throws an Error if saving fails.
   async function addCard(deckId: string, card: NewCard) {
@@ -232,6 +243,7 @@ export function DeckProvider({ children }: { children: ReactNode }) {
         getDeck,
         updateDeck,
         updateStatus,
+        deleteDeck,
         addCard,
         updateCard,
         deleteCard,

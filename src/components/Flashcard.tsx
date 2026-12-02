@@ -1,10 +1,20 @@
 import StarButton from "@/components/StarButton";
-import { ORANGE, WHITE } from "@/constants/theme";
+import { ORANGE, TEXT_BLACK, WHITE } from "@/constants/theme";
 import { SymbolView } from "expo-symbols";
-import { useEffect, useRef, useState } from "react";
-import { Pressable, type ScrollView as RNScrollView, StyleSheet, Text, View } from "react-native";
+import { type Ref, useEffect, useImperativeHandle, useRef, useState } from "react";
+import {
+  AccessibilityInfo,
+  Platform,
+  Pressable,
+  type ScrollView as RNScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import { ScrollView } from "react-native-gesture-handler";
 import Animated, {
+  FadeIn,
+  FadeOut,
   useAnimatedStyle,
   useSharedValue,
   withTiming,
@@ -22,16 +32,25 @@ type FlashcardProps = {
   onFlip?: (showingTerm: boolean) => void;
   // Ignores taps, e.g. while the card is sliding away.
   disabled?: boolean;
-  // Shows a star button in the top-right corner when onToggleStar is provided.
+  // Shows a star button in the top-right corner of the Term side when
+  // onToggleStar is provided, with a short confirmation after starring.
   // Starring never flips the card.
   starred?: boolean;
   onToggleStar?: () => void;
+  // Lets the screen flip the card from the keyboard, the same way a tap does.
+  ref?: Ref<FlashcardHandle>;
 };
+
+export type FlashcardHandle = { flip: () => void };
 
 // Each half of the flip (turning edge-on, then turning back face-up).
 const HALF_FLIP_MS = 150;
 
 const MISSING_TERM_TEXT = "This card doesn’t have a term yet.";
+
+// The confirmation shown next to the star right after starring a card.
+const STARRED_MESSAGE = "You just starred a card! ⭐";
+const STARRED_TOOLTIP_MS = 3000;
 
 // A single practice card. The term is on the front, the definition on the back,
 // and only one side is visible at a time. Click/tap flips it; on web, Space or
@@ -50,6 +69,7 @@ export default function Flashcard({
   disabled,
   starred = false,
   onToggleStar,
+  ref,
 }: FlashcardProps) {
   const [internalShowingTerm, setInternalShowingTerm] = useState(true);
   const isControlled = showingTerm !== undefined;
@@ -98,13 +118,39 @@ export default function Flashcard({
     transform: [{ perspective: 800 }, { rotateY: `${rotation.get()}deg` }],
   }));
 
+  // "You just starred a card! ⭐": shown right after the outlined star is tapped.
+  // Each showing gets a new id, so starring again restarts the 3-second timer.
+  // It goes away after 3 seconds, on a flip, when the card starts leaving
+  // (`disabled`), or if the star turns back off (unstarred, or the save failed).
+  // A new card is a new Flashcard, so moving on never carries it over.
+  const [starredTooltipId, setStarredTooltipId] = useState<number | null>(null);
+  const showingStarredTooltip =
+    starredTooltipId !== null && starred && isShowingTerm && !disabled;
+
+  useEffect(() => {
+    if (starredTooltipId === null) return;
+    if (Platform.OS !== "web") AccessibilityInfo.announceForAccessibility(STARRED_MESSAGE);
+    const timeout = setTimeout(() => setStarredTooltipId(null), STARRED_TOOLTIP_MS);
+    return () => clearTimeout(timeout);
+  }, [starredTooltipId]);
+
+  const toggleStar = () => {
+    if (!onToggleStar) return;
+    // Only starring confirms; unstarring just empties the star.
+    setStarredTooltipId(starred ? null : Date.now());
+    onToggleStar();
+  };
+
   const flip = () => {
     if (disabled || flipping.current) return;
     flipping.current = true;
+    setStarredTooltipId(null);
     const next = !isShowingTerm;
     if (!isControlled) setInternalShowingTerm(next);
     onFlip?.(next);
   };
+
+  useImperativeHandle(ref, () => ({ flip }));
 
   const termText = term.trim() === "" ? MISSING_TERM_TEXT : term;
 
@@ -133,10 +179,28 @@ export default function Flashcard({
       <Text aria-hidden pointerEvents="none" style={styles.hint}>
         {renderedShowingTerm ? "Tap card to flip" : "Tap card to flip back"}
       </Text>
-      {onToggleStar && (
+      {/* The star is on the Term side only (it swaps with the text, halfway
+          through the flip). To star from the Definition side, flip back first. */}
+      {onToggleStar && renderedShowingTerm && (
         <View style={[styles.starSlot, !onEdit && styles.starSlotAlone]}>
-          <StarButton starred={starred} term={termText} onPress={onToggleStar} boxed />
+          <StarButton starred={starred} term={termText} onPress={toggleStar} boxed />
         </View>
+      )}
+      {/* Just below the star, pointing up at it. It never blocks a touch, so the
+          card and the study controls keep working while it shows. */}
+      {showingStarredTooltip && (
+        <Animated.View
+          key={starredTooltipId}
+          entering={FadeIn.duration(150)}
+          exiting={FadeOut.duration(150)}
+          pointerEvents="none"
+          role="status"
+          aria-live="polite"
+          style={[styles.starTooltip, !onEdit && styles.starTooltipAlone]}
+        >
+          <View style={styles.starTooltipArrow} />
+          <Text style={styles.starTooltipText}>{STARRED_MESSAGE}</Text>
+        </Animated.View>
       )}
       {onEdit && (
         <Pressable
@@ -220,6 +284,36 @@ const styles = StyleSheet.create({
   },
   starSlotAlone: {
     right: 10,
+  },
+  // "You just starred a card! ⭐": a dark bubble under the star. Its arrow sits
+  // under the star's center (the star is 36 wide, 54 from the right edge).
+  starTooltip: {
+    position: "absolute",
+    top: 54,
+    right: 46,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    borderRadius: 8,
+    backgroundColor: TEXT_BLACK,
+    boxShadow: "0 4px 12px 0 rgba(19, 25, 39, 0.2)",
+  },
+  starTooltipAlone: {
+    right: 2,
+  },
+  starTooltipArrow: {
+    position: "absolute",
+    top: -5,
+    right: 21, // centered under the star: 54 + 18 - 46 - 5
+    width: 10,
+    height: 10,
+    backgroundColor: TEXT_BLACK,
+    transform: [{ rotate: "45deg" }],
+  },
+  starTooltipText: {
+    color: WHITE,
+    fontFamily: "Inter_500Medium",
+    fontSize: 12,
+    lineHeight: 16,
   },
   editButton: {
     position: "absolute",

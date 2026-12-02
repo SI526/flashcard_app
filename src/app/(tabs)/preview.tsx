@@ -1,17 +1,23 @@
+import DeckOptions from "@/components/DeckOptions";
+import { BackIcon, MoreIcon } from "@/components/Icons";
 import PageBackground from "@/components/PageBackground";
 import StarButton from "@/components/StarButton";
 import StatusBadge from "@/components/StatusBadge";
-import { ORANGE, ORANGE_100, WHITE } from "@/constants/theme";
+import { ORANGE, ORANGE_100, TEXT_BLACK, WHITE } from "@/constants/theme";
 import { STAR_ERROR, useStarToggle } from "@/hooks/useStarToggle";
 import { useDecks } from "@/store/decks";
+import { useSessions } from "@/store/sessions";
 import { router, useLocalSearchParams } from "expo-router";
+import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 export default function Preview() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { getDeck } = useDecks();
+  const { getDeck, deleteDeck, updateStatus } = useDecks();
+  const { clearSession } = useSessions();
   const deck = getDeck(id);
   const { toggle, failed } = useStarToggle(id);
+  const [showingOptions, setShowingOptions] = useState(false);
 
   if (!deck) return <Text>Deck not found</Text>;
 
@@ -22,9 +28,51 @@ export default function Preview() {
   const study = (mode: "all" | "starred") =>
     router.push({ pathname: "/study", params: mode === "starred" ? { id, mode } : { id } });
 
+  const goBack = () => (router.canGoBack() ? router.back() : router.navigate("/library"));
+
+  const editDeck = () => router.push({ pathname: "/editdeck", params: { id } });
+
+  // Clears this deck's study progress: the saved session (viewed, known and still
+  // learning cards), and its status goes back to Not Started. The cards and their
+  // stars stay. Throws if either fails, so DeckOptions can show an error.
+  const resetProgress = async () => {
+    await clearSession(id);
+    if (deck?.status !== "not_started") await updateStatus(id, "not_started");
+  };
+
+  // Deletes the deck and its cards (DeckOptions shows an error and stays open if
+  // that fails), then goes back to the Library, which no longer lists it.
+  const removeDeck = async () => {
+    await deleteDeck(id);
+    // The database already deleted its saved session with it; this clears the copy on screen.
+    clearSession(id).catch(() => {});
+    setShowingOptions(false);
+    router.navigate("/library");
+  };
+
   return (
     <PageBackground>
       <ScrollView contentContainerStyle={ styles.container }>
+        {/* Back on the left, the More menu (Edit deck, Delete Set) on the right */}
+        <View style={styles.topBar}>
+          <Pressable
+            role="button"
+            accessibilityLabel="Back"
+            onPress={goBack}
+            style={({ pressed }) => [styles.circleButton, pressed && styles.pressed]}
+          >
+            <BackIcon color={TEXT_BLACK} size={24} />
+          </Pressable>
+          <Pressable
+            role="button"
+            accessibilityLabel="More options"
+            accessibilityHint="Edit or delete this deck"
+            onPress={() => setShowingOptions(true)}
+            style={({ pressed }) => [styles.circleButton, pressed && styles.pressed]}
+          >
+            <MoreIcon color={TEXT_BLACK} />
+          </Pressable>
+        </View>
         <View style={styles.header}>
           {/* Title and description on the left, status badge on the right */}
           <View style={styles.titleRow}>
@@ -80,13 +128,14 @@ export default function Preview() {
             </View>
           ))}
         </View>
-        <Pressable
-          style={styles.editButton}
-          onPress={() => router.push({ pathname: "/editdeck", params: { id } })}
-        >
-          <Text style={styles.editText}>Edit Deck</Text>
-        </Pressable>
       </ScrollView>
+      <DeckOptions
+        visible={showingOptions}
+        onClose={() => setShowingOptions(false)}
+        onEdit={editDeck}
+        onReset={resetProgress}
+        onDelete={removeDeck}
+      />
     </PageBackground>
   );
 }
@@ -95,7 +144,22 @@ const styles = StyleSheet.create({
   container: {
     flexGrow: 1, // not flex: 1, which would stop long decks from scrolling
     padding: 24,
-    paddingTop: 84, // no header on this tab, so keep the content below the status bar
+    paddingTop: 60, // no header on this tab, so keep the content below the status bar
+  },
+  // Back and More, above the title (mockup "More Pop Up 2")
+  topBar: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: 24,
+  },
+  circleButton: {
+    width: 36,
+    height: 36,
+    justifyContent: "center",
+    alignItems: "center",
+    borderRadius: 18,
+    backgroundColor: "rgba(19, 25, 39, 0.06)",
   },
   // Wraps the title row and the Start Studying button
   header: {
@@ -251,26 +315,5 @@ const styles = StyleSheet.create({
   },
   disabled: {
     opacity: 0.4,
-  },
-  editText: {
-    // Typography (Button Font/Medium)
-    color: WHITE,
-    textAlign: "center",
-    fontFamily: "Inter_600SemiBold", // font-family: Inter + font-weight: 600
-    fontSize: 14,
-    lineHeight: 16,
-  },
-  editButton: {
-    // Layout
-    alignSelf: "center", // display: inline-flex → only as wide as its content, centered like the mockup
-    height: 40,
-    paddingVertical: 12, // padding: 12px 16px
-    paddingHorizontal: 16,
-    justifyContent: "center",
-    alignItems: "center",
-    marginTop: 15,
-    // Style
-    borderRadius: 12,
-    backgroundColor: ORANGE,
   },
 });
