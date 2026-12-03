@@ -20,6 +20,8 @@ type AuthStore = {
   timeZone: string | null; // the account's saved time zone, e.g. "America/Detroit" (null until first saved)
   breakReminders: BreakReminders | null; // the saved break reminder settings (null = reminders off)
   saveBreakReminders: (settings: BreakReminders | null) => Promise<string | null>;
+  cardOrientation: CardOrientation; // which side of each card appears first ("term" until changed)
+  saveCardOrientation: (orientation: CardOrientation) => Promise<string | null>;
   logIn: (email: string, password: string) => Promise<string | null>;
   signUp: (
     name: string,
@@ -54,6 +56,12 @@ export async function checkUsername(username: string) {
 
 // Break reminder settings, in minutes (each 5 to 60).
 export type BreakReminders = { intervalMinutes: number; breakMinutes: number };
+
+// Card Orientation from the study screen's Settings: which side appears first.
+export type CardOrientation = "term" | "definition";
+
+// Shown when saving the card orientation fails.
+const SAVE_ORIENTATION_FAILED_MESSAGE = "We couldn’t save your card orientation. Please try again.";
 
 // Shown when saving break reminders fails.
 const SAVE_REMINDERS_FAILED_MESSAGE = "We couldn’t save your reminders. Please try again.";
@@ -130,6 +138,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // Saved from the study screen's Break reminders popup; missing means reminders are off.
   const breakReminders: BreakReminders | null =
     session?.user.user_metadata.break_reminders ?? null;
+  // Saved from the study screen's Settings; missing (never changed) means term first.
+  const cardOrientation: CardOrientation =
+    session?.user.user_metadata.card_orientation === "definition" ? "definition" : "term";
 
   // The username lives in `profiles` (so other users can see it), not on the
   // login account, so it's loaded separately whenever someone logs in. It's kept
@@ -232,6 +243,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }
 
+  // Saves which side of each card appears first, so it follows the user to every
+  // study session and device. Like break reminders, `cardOrientation` updates everywhere.
+  async function saveCardOrientation(orientation: CardOrientation) {
+    try {
+      const { error } = await supabase.auth.updateUser({ data: { card_orientation: orientation } });
+      return error ? SAVE_ORIENTATION_FAILED_MESSAGE : null;
+    } catch {
+      return SAVE_ORIENTATION_FAILED_MESSAGE;
+    }
+  }
+
   // Saves a new name on the account (the same place sign-up put it). Supabase then
   // sends the updated user to onAuthStateChange, so `name` updates on every screen.
   // Also saves it to your row in `profiles` (other users can't read it there).
@@ -293,6 +315,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         timeZone,
         breakReminders,
         saveBreakReminders,
+        cardOrientation,
+        saveCardOrientation,
         logIn,
         signUp,
         logOut,

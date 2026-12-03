@@ -1,3 +1,4 @@
+import PopupBackdrop from "@/components/PopupBackdrop";
 import { BackIcon, ChevronRightIcon, PencilIcon } from "@/components/Icons";
 import PageBackground from "@/components/PageBackground";
 import { ERROR_RED, ORANGE, ORANGE_100, TEXT_BLACK, TEXT_GREY, WHITE } from "@/constants/theme";
@@ -332,6 +333,7 @@ export default function EditProfile() {
         onRequestClose={() => setConfirmingLeave(false)}
       >
         <View style={styles.leaveOverlay}>
+          <PopupBackdrop />
           <View style={styles.leaveBox} role="alertdialog" aria-modal>
             <View style={styles.leaveTextGroup}>
               <Text style={styles.leaveTitle}>Save changes?</Text>
@@ -648,7 +650,6 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     alignItems: "center",
     padding: 24,
-    backgroundColor: "rgba(19, 25, 39, 0.48)",
   },
   // The "Save changes?" popup
   leaveBox: {

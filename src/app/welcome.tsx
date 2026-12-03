@@ -56,8 +56,8 @@ const styles = StyleSheet.create({
     lineHeight: 20,
   },
   createAccountButton: {
-    height: 48,
-    paddingVertical: 14,
+    minHeight: 48,
+    paddingVertical: 12.5, // 14 minus the 1.5 border (React Native counts borders in the height)
     paddingHorizontal: 20,
     justifyContent: "center",
     alignItems: "center",
@@ -73,6 +73,6 @@ const styles = StyleSheet.create({
     color: ORANGE,
     fontFamily: "Inter_600SemiBold",
     fontSize: 16,
-    lineHeight: 16, // fits in the space left inside the 48 height after the 14 padding
+    lineHeight: 20, // same as Login; 12.5 + 1.5 border + 20 + 1.5 + 12.5 = 48
   }
 });

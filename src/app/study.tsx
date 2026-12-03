@@ -1,21 +1,31 @@
-import BreakRemindersDialog from "@/components/BreakRemindersDialog";
+import PopupBackdrop from "@/components/PopupBackdrop";
 import BreakTimeDialog from "@/components/BreakTimeDialog";
 import CardEditor from "@/components/CardEditor";
-import Flashcard from "@/components/Flashcard";
-import { ChevronRightIcon, GearIcon } from "@/components/Icons";
+import { ORANGE } from "@/constants/theme";
+import CelebrationToast from "@/components/CelebrationToast";
+import Flashcard, { type FlashcardHandle } from "@/components/Flashcard";
+import { GearIcon } from "@/components/Icons";
 import PageBackground from "@/components/PageBackground";
-import { ORANGE, TEXT_BLACK, TEXT_GREY, WHITE } from "@/constants/theme";
+import StudySettings from "@/components/StudySettings";
 import { useBreakReminders } from "@/hooks/useBreakReminders";
+import { useCardOrientation } from "@/hooks/useCardOrientation";
 import { useCommunityDeck } from "@/hooks/useCommunityDecks";
 import { useStudyTimer } from "@/hooks/useStudyTimer";
 import { STAR_ERROR, useStarToggle } from "@/hooks/useStarToggle";
-import { useAuth } from "@/store/auth";
 import { type Card, type Deck, useDecks } from "@/store/decks";
 import { type SavedSession, useSessions } from "@/store/sessions";
 import { useStreaks } from "@/store/streaks";
 import { router, useLocalSearchParams } from "expo-router";
 import { SymbolView, type SymbolViewProps } from "expo-symbols";
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type ReactNode,
+  type Ref,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   AccessibilityInfo,
   ActivityIndicator,
@@ -47,14 +57,23 @@ import { scheduleOnRN } from "react-native-worklets";
 
 // The session tracks cards by id and reads their content from the saved deck,
 // so edits made while studying show up everywhere, even after an Undo.
-// What Undo restores: the remaining card ids in order, which side was showing,
-// and which cards are marked "Still learning".
-type Snapshot = {
-  remaining: string[];
-  showingTerm: boolean;
-  learning: string[];
-};
-type Session = Snapshot & { history: Snapshot[] };
+// What Undo restores: the remaining card ids in order, whether the current card
+// is flipped, and which cards were marked "Know" or "Still learning".
+// `flipped` is relative to Card Orientation: false shows the side chosen to appear
+// first (term or definition), true shows the other side.
+// Each card is marked once per session (X or check) and then leaves `remaining`;
+// the session is complete when no cards remain.
+type Snapshot = { remaining: string[]; flipped: boolean; learning: string[]; known: string[] };
+// `seen` drives progress ("4/10 viewed"): every card that has appeared this session.
+// A card counts the moment it appears, flipped or not. It isn't part of the Undo
+// snapshot, so Undo, shuffling and flipping never take a card back off.
+type Session = Snapshot & { history: Snapshot[]; seen: string[] };
+
+// Adds the card now on screen (the first remaining card) to `seen`.
+function see(seen: string[], remaining: string[]): string[] {
+  const current = remaining[0];
+  return current === undefined || seen.includes(current) ? seen : [...seen, current];
+}
 
 // Colors for "Still learning" and "Know", from the Sprint 3 mockup.
 const LEARNING_COLOR = "#832523";
@@ -62,51 +81,54 @@ const KNOWN_COLOR = "#256533";
 
 const SAVE_ERROR = "We couldn’t save your changes. Please try again.";
 
-function startSession(cardIds: string[]): Session {
-  return { remaining: cardIds, showingTerm: true, learning: [], history: [] };
+// A celebration every 10 cards marked, shown for 3 seconds.
+const MILESTONE_EVERY = 10;
+const MILESTONE_MS = 3000;
+
+// `known` and `learning` are cards already marked before this screen opened
+// (a resumed session, or Back to last question).
+function startSession(
+  cardIds: string[],
+  known: string[] = [],
+  learning: string[] = [],
+): Session {
+  return { remaining: cardIds, flipped: false, learning, known, history: [], seen: see([], cardIds) };
 }
 
-// Records a practice choice. The next card always starts term-side up, with
-// its definition hidden.
+// Records a practice choice or shuffle. The next card always starts on the side
+// chosen in Card Orientation.
 function choose(
   session: Session,
   remaining: string[],
-  learning: string[] = session.learning,
+  marks: { learning?: string[]; known?: string[] } = {},
 ): Session {
-  const { history, ...snapshot } = session;
+  const { history, seen, ...snapshot } = session;
   return {
     remaining,
-    showingTerm: true,
-    learning,
+    flipped: false,
+    learning: marks.learning ?? session.learning,
+    known: marks.known ?? session.known,
     history: [...history, snapshot],
+    seen: see(seen, remaining),
   };
 }
 
-// "X": randomly reinsert the current card into the remaining cards, but never
-// directly next. If it is the only card left, it comes straight back (index 0),
-// term-side up, since `choose` resets the side and the card remounts.
-function practiceAgain(session: Session): Session {
+// "X" / swipe left: the current card counts once as "Still learning" and leaves
+// the session. The Complete page's "Keep Reviewing" studies these cards again.
+function markLearning(session: Session): Session {
   const [current, ...rest] = session.remaining;
-  const index =
-    rest.length === 0 ? 0 : 1 + Math.floor(Math.random() * rest.length);
-  return choose(
-    session,
-    [...rest.slice(0, index), current, ...rest.slice(index)],
-    session.learning.includes(current)
-      ? session.learning
-      : [...session.learning, current],
-  );
+  return choose(session, rest, { learning: [...session.learning, current] });
 }
 
-// "Check": the current card is known, so drop it for the rest of the session.
-// It no longer counts as "Still learning".
+// "Check" / swipe right: the current card counts once as "Know" and leaves the session.
 function markKnown(session: Session): Session {
   const [current, ...rest] = session.remaining;
-  return choose(
-    session,
-    rest,
-    session.learning.filter((id) => id !== current),
-  );
+  return choose(session, rest, { known: [...session.known, current] });
+}
+
+// Card ids passed between screens as one comma-separated route param.
+function parseIds(param: string | undefined): string[] {
+  return param ? param.split(",").filter(Boolean) : [];
 }
 
 // "Shuffle cards": put the remaining cards in a random order for this session
@@ -129,42 +151,50 @@ function shuffle(session: Session): Session {
 }
 
 // A deleted card is gone for good, so it's also dropped from every Undo
-// snapshot. The next card appears term-side up.
+// snapshot. The next card appears on its first side.
 function removeCard(session: Session, cardId: string): Session {
   const without = (snapshot: Snapshot) => ({
     ...snapshot,
     remaining: snapshot.remaining.filter((id) => id !== cardId),
     learning: snapshot.learning.filter((id) => id !== cardId),
+    known: snapshot.known.filter((id) => id !== cardId),
   });
+  const { history, seen, ...snapshot } = session;
+  const next = without(snapshot);
   return {
-    ...without(session),
-    showingTerm: true,
-    history: session.history.map(without),
+    ...next,
+    flipped: false,
+    history: history.map(without),
+    seen: see(
+      seen.filter((id) => id !== cardId),
+      next.remaining,
+    ),
   };
 }
 
-// The card order to start with. With a saved session: its remaining cards in their
-// saved order (minus any deleted since), then any cards added to the deck since.
-// Cards that were studied stay done, so progress picks up where it was.
-// Without one: every card, in deck order.
-function resumeOrder(
-  cardIds: string[],
-  saved: SavedSession | undefined,
-): string[] {
-  if (!saved) return cardIds;
-  const stillInDeck = saved.remaining.filter((cardId) =>
-    cardIds.includes(cardId),
+// Picks up a saved session. Remaining cards keep their saved order (minus any
+// deleted since), then any cards added to the deck since. Cards already marked
+// stay marked, so progress and both counts pick up where they were.
+// Without a saved session: every card, in deck order.
+function resumeSession(cardIds: string[], saved: SavedSession | undefined): Session {
+  if (!saved) return startSession(cardIds);
+  const inDeck = (ids: string[]) => ids.filter((cardId) => cardIds.includes(cardId));
+  const addedSince = cardIds.filter((cardId) => !saved.cardIds.includes(cardId));
+  return startSession(
+    [...inDeck(saved.remaining), ...addedSince],
+    inDeck(saved.known),
+    inDeck(saved.learning),
   );
-  const addedSince = cardIds.filter(
-    (cardId) => !saved.cardIds.includes(cardId),
-  );
-  return [...stillInDeck, ...addedSince];
 }
 
 function undo(session: Session): Session {
   const previous = session.history[session.history.length - 1];
   if (!previous) return session;
-  return { ...previous, history: session.history.slice(0, -1) };
+  return {
+    ...previous,
+    history: session.history.slice(0, -1),
+    seen: see(session.seen, previous.remaining),
+  };
 }
 
 // Actions that animate. While one plays, every other control is ignored, so
@@ -187,9 +217,6 @@ const FEEDBACK_TEXT = {
   restart: "Session restarted",
 } as const;
 const FEEDBACK_MS = 1200;
-// After the last card of a starred session is flipped: time to read its
-// definition and see 100% before the Complete page.
-const STARRED_DONE_DELAY_MS = 1500;
 
 function makeFeedback(kind: keyof typeof FEEDBACK_TEXT): Feedback {
   return {
@@ -199,7 +226,7 @@ function makeFeedback(kind: keyof typeof FEEDBACK_TEXT): Feedback {
   };
 }
 
-// Durations and easings from the designers' Figma Make prototype.
+// Durations and easings from the prototype.
 const SORT_MS = 380;
 const SORT_EASING = Easing.bezier(0.4, 0, 0.6, 1);
 const UNDO_MS = 480;
@@ -283,16 +310,25 @@ function CommunityStudy() {
 // The study session itself. `communityDeck` is set for "Study this set" on
 // someone else's deck; otherwise it's one of the user's own decks.
 function StudySession({ communityDeck }: { communityDeck?: Deck }) {
-  // `lastCardId` is only set when coming from the Complete page's "Back to last question",
-  // and `restarted` when coming from its "Start a new session".
+  // From the Complete page:
+  //   `restarted`: "Restart All Flashcards".
+  //   `lastCardId` (with `known` and `learning`, the other cards' marks):
+  //     "Back to last question".
+  //   `cards`: "Keep Reviewing": only these cards (the ones still being learned).
   // `mode` is "starred" for "Study starred": only the starred cards.
-  const { id, lastCardId, restarted, mode } = useLocalSearchParams<{
+  const params = useLocalSearchParams<{
     id: string;
     lastCardId?: string;
     restarted?: string;
     mode?: string;
+    cards?: string;
+    known?: string;
+    learning?: string;
   }>();
+  const { id, lastCardId, restarted, mode } = params;
   const starredOnly = mode === "starred";
+  const reviewIds = parseIds(params.cards);
+  const reviewing = reviewIds.length > 0;
   const { getDeck, updateCard, deleteCard, updateStatus } = useDecks();
   const deck = communityDeck ?? getDeck(id);
   // Someone else's deck: nothing about it can be changed or saved.
@@ -305,10 +341,10 @@ function StudySession({ communityDeck }: { communityDeck?: Deck }) {
   const { recordStudyDay } = useStreaks();
   const { getSavedSession, saveSession, clearSession } = useSessions();
   // Only a full-deck session saves its place and changes the deck's status.
-  // "Back to last question" is a one-card replay of a finished deck, and a
-  // starred session is a side session, so neither one touches the full-deck progress.
+  // "Back to last question" is a one-card replay of a finished session, and starred
+  // and Keep Reviewing sessions are side sessions, so none of them touch it.
   // Someone else's deck (readOnly) never saves progress either.
-  const tracksProgress = !lastCardId && !starredOnly && !readOnly;
+  const tracksProgress = !lastCardId && !starredOnly && !reviewing && !readOnly;
   // Follows the device setting. When on, actions happen instantly and only the
   // text feedback confirms them.
   const reduceMotion = useReducedMotion();
@@ -318,27 +354,55 @@ function StudySession({ communityDeck }: { communityDeck?: Deck }) {
   const [sessionCardIds, setSessionCardIds] = useState(() =>
     (deck?.cards ?? [])
       .filter((card) => !starredOnly || card.starred)
+      .filter((card) => !reviewing || reviewIds.includes(card.id))
       .map((card) => card.id),
   );
   const [session, setSession] = useState(() => {
-    // Back to last question: only that card is left, so the others stay done.
-    if (lastCardId && sessionCardIds.includes(lastCardId))
-      return startSession([lastCardId]);
-    // Starred sessions and someone else's deck always start from the first card.
-    if (starredOnly || readOnly) return startSession(sessionCardIds);
-    // Pick up where they left off, if this deck has a saved session.
-    return startSession(resumeOrder(sessionCardIds, getSavedSession(id)));
+    const opening = (() => {
+      // Back to last question: only that card is left; the others keep their marks.
+      if (lastCardId && sessionCardIds.includes(lastCardId)) {
+        const others = (ids: string[]) =>
+          ids.filter((cardId) => cardId !== lastCardId && sessionCardIds.includes(cardId));
+        return startSession(
+          [lastCardId],
+          others(parseIds(params.known)),
+          others(parseIds(params.learning)),
+        );
+      }
+      // Starred and Keep Reviewing sessions, and someone else's deck (nothing is
+      // saved for it), always start from the first card.
+      if (starredOnly || reviewing || readOnly) return startSession(sessionCardIds);
+      // Pick up where they left off, if this deck has a saved session.
+      return resumeSession(sessionCardIds, getSavedSession(id));
+    })();
+    // Cards already done (Back to last question, or a resumed session) count as viewed.
+    const done = sessionCardIds.filter((cardId) => !opening.remaining.includes(cardId));
+    return { ...opening, seen: [...done, ...opening.seen] };
   });
-  // Progress: the cards whose definition has been revealed at least once this
-  // session. Kept outside the session so Undo, shuffling, starring and X/check
-  // never change it. Cards already done (Back to last question, or a resumed
-  // session) start out counted.
-  const [revealed, setRevealed] = useState<string[]>(() =>
-    sessionCardIds.filter((cardId) => !session.remaining.includes(cardId)),
-  );
+  // The "10 cards done!" celebrations already shown in this session (10, 20…), so
+  // each appears only once, also after leaving and resuming. A resumed session
+  // also counts every 10 its marked cards had already passed.
+  const [celebrated, setCelebrated] = useState<number[]>(() => {
+    const saved = tracksProgress ? getSavedSession(id) : undefined;
+    if (!saved) return [];
+    const marked = saved.known.length + saved.learning.length;
+    const passed = Array.from(
+      { length: Math.floor(marked / MILESTONE_EVERY) },
+      (_, index) => (index + 1) * MILESTONE_EVERY,
+    );
+    return [...new Set([...saved.milestones, ...passed])];
+  });
+  // Card Orientation from Settings, saved on the account. Changing it turns the
+  // current card to the newly chosen first side.
+  const {
+    termFirst,
+    changeOrientation,
+    error: orientationError,
+    clearError: clearOrientationError,
+  } = useCardOrientation(() => setSession((s) => ({ ...s, flipped: false })));
 
   // Save the user's place whenever the remaining cards change (a ✓, ✗, swipe, shuffle,
-  // undo, or deleted card). Once every card is known, the deck is "Reviewed" and the
+  // undo, or deleted card). Once every card is marked, the deck is "Reviewed" and the
   // saved place is forgotten. Only full-deck sessions do this (see tracksProgress).
   // Starts as the opening order, so just opening a deck doesn't save anything; if a
   // resumed session is already finished (null), the first run finishes it.
@@ -350,7 +414,7 @@ function StudySession({ communityDeck }: { communityDeck?: Deck }) {
     if (session.remaining === lastSavedRemaining.current) return;
     lastSavedRemaining.current = session.remaining;
     if (session.remaining.length === 0) {
-      clearSession(deck.id);
+      clearSession(deck.id).catch(() => {});
       if (deck.status !== "reviewed") {
         // Studying keeps going even if saving the status fails.
         updateStatus(deck.id, "reviewed").catch(() => {});
@@ -359,16 +423,15 @@ function StudySession({ communityDeck }: { communityDeck?: Deck }) {
       saveSession(deck.id, {
         remaining: session.remaining,
         cardIds: deck.cards.map((card) => card.id),
+        known: session.known,
+        learning: session.learning,
+        milestones: celebrated,
       });
     }
-  }, [
-    deck,
-    tracksProgress,
-    session.remaining,
-    saveSession,
-    clearSession,
-    updateStatus,
-  ]);
+    // session.known, session.learning and the celebrated milestones only change
+    // along with session.remaining.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [deck, tracksProgress, session.remaining, saveSession, clearSession, updateStatus]);
   // The unsaved definition while the current card is in editing mode.
   const [draft, setDraft] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -392,13 +455,22 @@ function StudySession({ communityDeck }: { communityDeck?: Deck }) {
     restarted ? makeFeedback("restart") : null,
   );
   const shuffleProgress = useSharedValue(0);
+  // The milestone celebration showing now (10, 20, 30…), or null.
+  const [milestone, setMilestone] = useState<number | null>(null);
+
+  // Hides the milestone celebration after 3 seconds.
+  useEffect(() => {
+    if (milestone === null) return;
+    const timeout = setTimeout(() => setMilestone(null), MILESTONE_MS);
+    return () => clearTimeout(timeout);
+  }, [milestone]);
 
   const cards = deck?.cards ?? [];
   const total = sessionCardIds.length;
-  const viewed = revealed.length;
-  const knownCount = total - session.remaining.length;
-  const learningCount = session.learning.length;
   const current = cards.find((card) => card.id === session.remaining[0]);
+  const viewed = session.seen.length;
+  const knownCount = session.known.length;
+  const learningCount = session.learning.length;
   const editing = draft !== null;
   const definitionMissing = draft !== null && draft.trim() === "";
 
@@ -448,9 +520,20 @@ function StudySession({ communityDeck }: { communityDeck?: Deck }) {
 
   const commitSort = (kind: "learning" | "known") => {
     // The last card goes straight to "Reviewed" instead (no In progress in between).
-    if (kind === "learning" || session.remaining.length > 1) markInProgress();
-    setSession(kind === "known" ? markKnown : practiceAgain);
+    if (session.remaining.length > 1) markInProgress();
+    setSession(kind === "known" ? markKnown : markLearning);
+    celebrateMilestone(knownCount + learningCount + 1);
     finish();
+  };
+
+  // Every 10th card marked (10, 20, 30…): the mascot celebration for 3 seconds,
+  // once per session (Undo then marking the card again doesn't repeat it). Not on
+  // the session's last card, which opens the Complete page instead.
+  const celebrateMilestone = (marked: number) => {
+    if (marked % MILESTONE_EVERY !== 0 || marked >= total) return;
+    if (celebrated.includes(marked)) return;
+    setCelebrated([...celebrated, marked]);
+    setMilestone(marked);
   };
 
   const handleShuffle = () => {
@@ -484,16 +567,72 @@ function StudySession({ communityDeck }: { communityDeck?: Deck }) {
   };
 
   const handleFlip = (showingTerm: boolean) => {
-    setSession((s) => ({ ...s, showingTerm }));
+    setSession((s) => ({ ...s, flipped: showingTerm !== termFirst }));
     markInProgress();
     markActivity();
     // Any flip makes today a study day for the streak (only saved once a day).
     recordStudyDay();
-    // Only the first reveal of each card's definition counts.
-    if (!showingTerm && current) {
-      const cardId = current.id;
-      setRevealed((ids) => (ids.includes(cardId) ? ids : [...ids, cardId]));
+    // Flipping never changes progress or the counts.
+  };
+
+  // Keyboard shortcuts (web, or a hardware keyboard on web):
+  //   Enter: flip   ← : Still learning   → : Know   ↓ : shuffle
+  // They go through the same paths as the buttons, so the same rules apply
+  // (nothing while editing, during an animation, or with a popup open).
+  const cardRef = useRef<FlashcardHandle>(null);
+  const onStudyKey = useEffectEvent((e: KeyboardEvent) => {
+    if (e.altKey || e.ctrlKey || e.metaKey || e.repeat) return;
+    if (editing || showingSettings || confirmingDelete || isOnBreak) return;
+    const target = e.target instanceof Element ? e.target : null;
+    // Typing in a text box keeps its own keys.
+    if (target?.closest("input, textarea, [contenteditable='true']")) return;
+    switch (e.key) {
+      case "Enter":
+        // Enter on a focused button presses that button instead (the card
+        // already flips itself when it has focus).
+        if (target?.closest("button, a, [role='button'], [role='radio']")) return;
+        cardRef.current?.flip();
+        break;
+      case "ArrowLeft":
+        sort("learning");
+        break;
+      case "ArrowRight":
+        sort("known");
+        break;
+      case "ArrowDown":
+        handleShuffle();
+        break;
+      default:
+        return;
     }
+    // Stop the page from scrolling on the arrow keys.
+    e.preventDefault();
+  });
+  useEffect(() => {
+    if (Platform.OS !== "web") return;
+    const listener = (e: KeyboardEvent) => onStudyKey(e);
+    document.addEventListener("keydown", listener);
+    return () => document.removeEventListener("keydown", listener);
+  }, []);
+
+  // Restart Flashcards: clears this session's viewed cards and marks, so the first
+  // card appears at 1/N with both counts at 0. The deck, its order and the
+  // reminder settings stay as they are. Starred and Keep Reviewing sessions restart
+  // their own cards; "Back to last question" restarts the whole deck.
+  const restart = () => {
+    if (lastCardId) {
+      router.replace({
+        pathname: "/study",
+        // Someone else's deck is loaded from Community again.
+        params: { id, restarted: "1", ...(readOnly ? { community: "1" } : {}) },
+      });
+      return;
+    }
+    setSession(startSession(sessionCardIds));
+    // A new session: the "10 cards done!" celebrations start over too.
+    setCelebrated([]);
+    setMilestone(null);
+    showFeedback("restart");
   };
 
   // Back one page (used by "Back to deck" when a starred session has no cards).
@@ -516,35 +655,32 @@ function StudySession({ communityDeck }: { communityDeck?: Deck }) {
     if (completed.current) return;
     completed.current = true;
     // Someone else's deck isn't in the user's decks, so Complete is told it's a
-    // community deck and how many cards it has.
-    const extra = readOnly ? { community: "1", total: String(sessionCardIds.length) } : {};
+    // community deck and its name (for the header).
+    const extra = readOnly ? { community: "1", title: deck?.title ?? "" } : {};
     router.replace({ pathname: "/complete", params: { ...params, ...extra } });
   };
 
-  // Every card is known: go to the completed page, keeping the same deck id.
-  // Also send the card answered last, so "Back to last question" can reopen it.
-  const answeredLastId =
-    session.history[session.history.length - 1]?.remaining[0];
+  // Every card is marked: go to the Complete page with the final counts (they
+  // add up to the number of cards in the session). Also send the card answered
+  // last, so "Back to last question" can reopen it, and for a Keep Reviewing
+  // session, its cards, so Back to last question stays inside that session.
+  const answeredLastId = session.history[session.history.length - 1]?.remaining[0];
   useEffect(() => {
-    if (total > 0 && !current) {
-      if (starredOnly) complete({ id, mode: "starred" });
-      else
-        complete(answeredLastId ? { id, lastCardId: answeredLastId } : { id });
+    if (total === 0 || current) return;
+    if (starredOnly) {
+      complete({ id, mode: "starred" });
+      return;
     }
+    complete({
+      id,
+      known: session.known.join(","),
+      learning: session.learning.join(","),
+      ...(answeredLastId ? { lastCardId: answeredLastId } : {}),
+      ...(reviewing ? { cards: sessionCardIds.join(",") } : {}),
+    });
+    // Runs when the last card is marked; the lists are read at that moment.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [total, current, id, answeredLastId, starredOnly]);
-
-  // A starred session is done once every card in it has been flipped: progress
-  // shows 100%, and after a moment to read the last definition, the Complete
-  // page says "You've reviewed your starred terms!".
-  const allRevealed = total > 0 && viewed >= total;
-  useEffect(() => {
-    if (!starredOnly || !allRevealed) return;
-    const timeout = setTimeout(
-      () => complete({ id, mode: "starred" }),
-      STARRED_DONE_DELAY_MS,
-    );
-    return () => clearTimeout(timeout);
-  }, [starredOnly, allRevealed, id]);
 
   const startEditing = () => {
     if (!current || busy.current) return;
@@ -583,10 +719,7 @@ function StudySession({ communityDeck }: { communityDeck?: Deck }) {
     try {
       await deleteCard(deck.id, cardId);
       setSession((s) => removeCard(s, cardId));
-      setSessionCardIds((ids) =>
-        ids.filter((sessionId) => sessionId !== cardId),
-      );
-      setRevealed((ids) => ids.filter((revealedId) => revealedId !== cardId));
+      setSessionCardIds((ids) => ids.filter((sessionId) => sessionId !== cardId));
       setDraft(null);
     } catch {
       setSaveFailed(true);
@@ -596,6 +729,10 @@ function StudySession({ communityDeck }: { communityDeck?: Deck }) {
   };
 
   if (!deck) return <Text>Deck not found</Text>;
+
+  // Every card is marked: the Complete page opens right away (see above), so
+  // only the background shows for that moment.
+  if (total > 0 && !current) return <PageBackground>{null}</PageBackground>;
 
   if (total === 0) {
     return (
@@ -640,7 +777,7 @@ function StudySession({ communityDeck }: { communityDeck?: Deck }) {
           </Text>
           {/* Settings and Finish, side by side on the right */}
           <View style={styles.headerButtons}>
-            {/* Settings: opens the study settings menu (Break reminders, etc.) */}
+            {/* Settings: Card Orientation, Break Reminders, Restart Flashcards */}
             <Pressable
               role="button"
               accessibilityLabel="Study settings"
@@ -656,7 +793,7 @@ function StudySession({ communityDeck }: { communityDeck?: Deck }) {
               disabled={editing}
               style={[styles.finishButton, editing && styles.disabled]}
             >
-              <Text style={styles.finishText}>Finish</Text>
+              <Text style={styles.finishText}>Exit</Text>
             </Pressable>
           </View>
         </View>
@@ -675,6 +812,19 @@ function StudySession({ communityDeck }: { communityDeck?: Deck }) {
               />
               <Counter label="Know" count={knownCount} tone="known" />
             </View>
+            {/* "10 cards done!" over the progress area only, never the card or its
+                buttons. Swipe it up to close it early; it also leaves on its own. */}
+            {milestone !== null && (
+              <View style={styles.milestone} pointerEvents="box-none">
+                <CelebrationToast
+                  key={milestone}
+                  message={`${milestone} cards done! Keep hopping forward!`}
+                  compact
+                  swipeUp
+                  onDismiss={() => setMilestone(null)}
+                />
+              </View>
+            )}
           </View>
 
           {current && draft !== null ? (
@@ -725,7 +875,7 @@ function StudySession({ communityDeck }: { communityDeck?: Deck }) {
                 <SwipeableCard
                   key={`${session.history.length}-${current.id}`}
                   card={current}
-                  showingTerm={session.showingTerm}
+                  showingTerm={session.flipped ? !termFirst : termFirst}
                   locked={action !== null}
                   leaving={reduceMotion ? 0 : leaving}
                   enterFromLeft={action === "undo" && !reduceMotion}
@@ -740,19 +890,14 @@ function StudySession({ communityDeck }: { communityDeck?: Deck }) {
                   }
                   onEntered={finish}
                   onToggleStar={readOnly ? undefined : () => toggleStar(current)}
+                  cardRef={cardRef}
                 />
               </ShufflingCard>
               {action === "shuffle" && (
                 <ShuffleGhost progress={shuffleProgress} layer="front" />
               )}
             </View>
-          ) : (
-            <View style={styles.doneCard}>
-              <Text style={styles.doneText}>
-                You’ve reviewed all your cards!
-              </Text>
-            </View>
-          )}
+          ) : null}
 
           {/* X on the left, check on the right, matching the counters above;
               shuffle and undo in the middle. */}
@@ -806,9 +951,16 @@ function StudySession({ communityDeck }: { communityDeck?: Deck }) {
           onConfirm={confirmDelete}
         />
 
-        <SettingsMenu
+        <StudySettings
           visible={showingSettings}
-          onClose={() => setShowingSettings(false)}
+          onClose={() => {
+            setShowingSettings(false);
+            clearOrientationError();
+          }}
+          termFirst={termFirst}
+          orientationError={orientationError}
+          onChangeOrientation={changeOrientation}
+          onRestart={restart}
         />
 
         <BreakTimeDialog
@@ -821,7 +973,7 @@ function StudySession({ communityDeck }: { communityDeck?: Deck }) {
   );
 }
 
-// The fill grows smoothly when a new card's definition is revealed. Starred
+// The fill grows smoothly as each new card appears. Starred
 // sessions use the same "2/5 viewed", counting only the cards in the session.
 function ProgressBar({ viewed, total }: { viewed: number; total: number }) {
   const percent = useSharedValue((viewed / total) * 100);
@@ -1010,7 +1162,10 @@ type SwipeableCardProps = {
   onSwipe: (direction: -1 | 1) => void;
   onLeft: (direction: -1 | 1) => void;
   onEntered: () => void;
+  // Left out for someone else's deck, which hides the star button.
   onToggleStar?: () => void;
+  // Passed to the Flashcard, so the screen can flip it from the keyboard.
+  cardRef: Ref<FlashcardHandle>;
 };
 
 // Drag the card left for "Still learning" or right for "Know"; the buttons do
@@ -1027,6 +1182,7 @@ function SwipeableCard({
   onLeft,
   onEntered,
   onToggleStar,
+  cardRef,
 }: SwipeableCardProps) {
   const { width } = useWindowDimensions();
   const [startsOffscreen] = useState(enterFromLeft);
@@ -1097,6 +1253,7 @@ function SwipeableCard({
     <GestureDetector gesture={pan}>
       <Animated.View style={[styles.stageFill, swipeStyle]}>
         <Flashcard
+          ref={cardRef}
           term={card.term}
           definition={card.answer}
           onEdit={onEdit}
@@ -1131,6 +1288,7 @@ function DeleteConfirmation({
       onRequestClose={onCancel}
     >
       <View style={styles.backdrop}>
+        <PopupBackdrop />
         <View style={styles.dialog} role="alertdialog" aria-modal>
           <Text style={styles.dialogTitle}>
             Delete this card from your deck?
@@ -1145,68 +1303,6 @@ function DeleteConfirmation({
           />
         </View>
       </View>
-    </Modal>
-  );
-}
-
-type SettingsMenuProps = {
-  visible: boolean;
-  onClose: () => void;
-};
-
-// The settings popup from the gear button. Tapping outside the box closes it.
-// Only Break reminders for now; the exact menu design is still coming.
-// The menu and the Break reminders popup share one Modal (iOS can't open a second
-// Modal while the first one is still closing), so this just swaps what's inside.
-function SettingsMenu({ visible, onClose }: SettingsMenuProps) {
-  const { breakReminders } = useAuth();
-  const [page, setPage] = useState<"menu" | "breakReminders">("menu");
-
-  // Always reopen on the menu.
-  const close = () => {
-    setPage("menu");
-    onClose();
-  };
-
-  return (
-    <Modal
-      visible={visible}
-      transparent
-      animationType="fade"
-      onRequestClose={close}
-    >
-      {/* The dark area around the box: tapping it closes the popup */}
-      <Pressable
-        style={styles.settingsOverlay}
-        onPress={close}
-        accessibilityLabel="Close settings"
-      >
-        {/* A plain Pressable here stops taps inside the box from closing it */}
-        {page === "menu" ? (
-          <Pressable style={styles.settingsBox} role="dialog" aria-modal>
-            <Pressable
-              style={styles.settingsRow}
-              onPress={() => setPage("breakReminders")}
-            >
-              <Text style={styles.settingsRowText}>Break reminders</Text>
-              {/* On when reminders are saved on the account, Off otherwise */}
-              <Text
-                style={[
-                  styles.settingsRowStatus,
-                  breakReminders === null && styles.settingsRowStatusOff,
-                ]}
-              >
-                {breakReminders !== null ? "On" : "Off"}
-              </Text>
-              <ChevronRightIcon color={TEXT_GREY} />
-            </Pressable>
-          </Pressable>
-        ) : (
-          <Pressable style={styles.settingsDialog} role="dialog" aria-modal>
-            <BreakRemindersDialog onClose={close} />
-          </Pressable>
-        )}
-      </Pressable>
     </Modal>
   );
 }
@@ -1334,52 +1430,6 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     borderColor: ORANGE,
   },
-  settingsOverlay: {
-    flex: 1,
-    justifyContent: "center",
-    alignItems: "center",
-    padding: 24,
-    backgroundColor: "rgba(20, 17, 15, 0.48)",
-  },
-  settingsBox: {
-    width: "100%",
-    gap: 12,
-    padding: 24,
-    borderRadius: 16,
-    backgroundColor: WHITE,
-    boxShadow: "0 8px 32px 0 rgba(19, 25, 39, 0.19)",
-  },
-  settingsRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    gap: 12,
-    paddingVertical: 12,
-    paddingHorizontal: 14,
-    borderRadius: 8,
-    borderWidth: 1.5,
-    borderColor: "#E5E7EA",
-    backgroundColor: WHITE,
-  },
-  settingsRowText: {
-    flex: 1,
-    color: TEXT_BLACK,
-    fontFamily: "Inter_500Medium",
-    fontSize: 14,
-    lineHeight: 20,
-  },
-  settingsRowStatus: {
-    color: ORANGE,
-    fontFamily: "Inter_500Medium",
-    fontSize: 14,
-    lineHeight: 20,
-  },
-  settingsRowStatusOff: {
-    color: TEXT_GREY,
-  },
-  settingsDialog: {
-    width: "100%",
-  },
   deckTitle: {
     flexShrink: 1,
     color: "#131927",
@@ -1390,7 +1440,7 @@ const styles = StyleSheet.create({
   // Same size and color as the Complete page's Exit button.
   finishButton: {
     width: 85,
-    height: 40,
+    minHeight: 40,
     paddingVertical: 12,
     paddingHorizontal: 16,
     justifyContent: "center",
@@ -1422,6 +1472,16 @@ const styles = StyleSheet.create({
     width: "100%",
     maxWidth: 480,
     gap: 16,
+  },
+  // The milestone celebration, laid over the progress bar and counters
+  milestone: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    alignItems: "center",
+    zIndex: 10,
+    elevation: 10,
   },
   progress: {
     width: "100%",
@@ -1628,7 +1688,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     padding: 24,
-    backgroundColor: "rgba(0, 0, 0, 0.4)",
   },
   dialog: {
     width: "100%",

@@ -1,3 +1,4 @@
+import PopupBackdrop from "@/components/PopupBackdrop";
 import {
   ERROR_RED,
   ORANGE,
@@ -65,6 +66,7 @@ export default function AddToDeckPicker({
       onRequestClose={close}
     >
       <View style={styles.overlay}>
+        <PopupBackdrop />
         <View style={styles.box} role="dialog" aria-modal aria-label="Add to">
           <View style={styles.textGroup}>
             <Text style={styles.title}>Add to…</Text>
@@ -157,7 +159,6 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     alignItems: "center",
     padding: 24,
-    backgroundColor: "rgba(19, 25, 39, 0.48)",
   },
   box: {
     width: "100%",

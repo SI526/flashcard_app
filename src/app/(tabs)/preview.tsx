@@ -1,3 +1,4 @@
+import DeckOptions from "@/components/DeckOptions";
 import { BackIcon, MoreIcon } from "@/components/Icons";
 import PageBackground from "@/components/PageBackground";
 import StarButton from "@/components/StarButton";
@@ -6,14 +7,18 @@ import { ORANGE, ORANGE_100, TEXT_BLACK, WHITE } from "@/constants/theme";
 import { STAR_ERROR, useStarToggle } from "@/hooks/useStarToggle";
 import { getPreviewOrigin } from "@/lib/previewOrigin";
 import { useDecks } from "@/store/decks";
+import { useSessions } from "@/store/sessions";
 import { router, useLocalSearchParams } from "expo-router";
+import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 export default function Preview() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { getDeck } = useDecks();
+  const { getDeck, deleteDeck, updateStatus } = useDecks();
+  const { clearSession } = useSessions();
   const deck = getDeck(id);
   const { toggle, failed } = useStarToggle(id);
+  const [showingOptions, setShowingOptions] = useState(false);
 
   if (!deck) return <Text>Deck not found</Text>;
 
@@ -33,10 +38,30 @@ export default function Preview() {
     else router.navigate("/library");
   };
 
+  const editDeck = () => router.push({ pathname: "/editdeck", params: { id } });
+
+  // Clears this deck's study progress: the saved session (viewed, known and still
+  // learning cards), and its status goes back to Not Started. The cards and their
+  // stars stay. Throws if either fails, so DeckOptions can show an error.
+  const resetProgress = async () => {
+    await clearSession(id);
+    if (deck?.status !== "not_started") await updateStatus(id, "not_started");
+  };
+
+  // Deletes the deck and its cards (DeckOptions shows an error and stays open if
+  // that fails), then goes back to the Library, which no longer lists it.
+  const removeDeck = async () => {
+    await deleteDeck(id);
+    // The database already deleted its saved session with it; this clears the copy on screen.
+    clearSession(id).catch(() => {});
+    setShowingOptions(false);
+    router.navigate("/library");
+  };
+
   return (
     <PageBackground>
       <ScrollView contentContainerStyle={ styles.container }>
-        {/* Back on the left, more options on the right */}
+        {/* Back on the left, the More menu (Edit deck, Delete Set) on the right */}
         <View style={styles.topBar}>
           <Pressable
             role="button"
@@ -46,10 +71,11 @@ export default function Preview() {
           >
             <BackIcon color={TEXT_BLACK} />
           </Pressable>
-          {/* TODO: open the deck's options */}
           <Pressable
             role="button"
             accessibilityLabel="More options"
+            accessibilityHint="Edit or delete this deck"
+            onPress={() => setShowingOptions(true)}
             style={({ pressed }) => [styles.circleButton, pressed && styles.pressed]}
           >
             <MoreIcon color={TEXT_BLACK} />
@@ -110,13 +136,15 @@ export default function Preview() {
             </View>
           ))}
         </View>
-        <Pressable
-          style={styles.editButton}
-          onPress={() => router.push({ pathname: "/editdeck", params: { id } })}
-        >
-          <Text style={styles.editText}>Edit Deck</Text>
-        </Pressable>
       </ScrollView>
+      <DeckOptions
+        deck={deck}
+        visible={showingOptions}
+        onClose={() => setShowingOptions(false)}
+        onEdit={editDeck}
+        onReset={resetProgress}
+        onDelete={removeDeck}
+      />
     </PageBackground>
   );
 }
@@ -127,7 +155,7 @@ const styles = StyleSheet.create({
     padding: 24,
     paddingTop: 60, // Figma: 60 from the top of the screen to the back / more buttons
   },
-  // Back and more-options buttons, at opposite ends
+  // Back and More, at opposite ends above the title
   topBar: {
     flexDirection: "row",
     justifyContent: "space-between",
@@ -223,7 +251,7 @@ const styles = StyleSheet.create({
   startStudyButton: {
     alignSelf: "flex-start",
     flexShrink: 0,
-    height: 40,
+    minHeight: 40,
     paddingVertical: 12,
     paddingHorizontal: 16,
     justifyContent: "center",
@@ -248,8 +276,8 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   studyStarredButton: {
-    height: 40,
-    paddingVertical: 12,
+    minHeight: 40,
+    paddingVertical: 10.5, // 12 minus the 1.5 border (React Native counts borders in the height)
     paddingHorizontal: 16,
     justifyContent: "center",
     alignItems: "center",
@@ -283,23 +311,5 @@ const styles = StyleSheet.create({
   },
   disabled: {
     opacity: 0.4,
-  },
-  editText: {
-    color: WHITE,
-    textAlign: "center",
-    fontFamily: "Inter_600SemiBold",
-    fontSize: 14,
-    lineHeight: 16,
-  },
-  editButton: {
-    alignSelf: "center", // display: inline-flex → only as wide as its content, centered like the mockup
-    height: 40,
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-    justifyContent: "center",
-    alignItems: "center",
-    marginTop: 15,
-    borderRadius: 12,
-    backgroundColor: ORANGE,
   },
 });

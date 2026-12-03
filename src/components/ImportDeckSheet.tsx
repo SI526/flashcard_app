@@ -14,7 +14,7 @@ import {
   type ImportResult,
 } from "@/utils/importDeck";
 import * as DocumentPicker from "expo-document-picker";
-import { BlurView } from "expo-blur";
+import PopupBackdrop from "@/components/PopupBackdrop";
 import { useState } from "react";
 import {
   ActivityIndicator,
@@ -118,13 +118,7 @@ export default function ImportDeckSheet({
           onPress={close}
           accessibilityLabel="Close Import Study Deck"
         >
-          {/* backdrop-filter: blur(2px) — intensity 10, like the other popups */}
-          <BlurView
-            intensity={10}
-            tint="dark"
-            style={StyleSheet.absoluteFill}
-          />
-          <View style={[StyleSheet.absoluteFill, styles.dim]} />
+          <PopupBackdrop />
         </Pressable>
 
         <View
@@ -260,10 +254,6 @@ const styles = StyleSheet.create({
   overlay: {
     flex: 1,
     justifyContent: "flex-end",
-  },
-  // Darkens the page behind the sheet
-  dim: {
-    backgroundColor: "rgba(20, 17, 15, 0.48)",
   },
   // The sheet: padding 24, rounded top corners. Never taller than most of the
   // screen; its content scrolls instead.

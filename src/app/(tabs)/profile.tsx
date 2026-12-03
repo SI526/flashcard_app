@@ -188,7 +188,6 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   accountsCenterTitle: {
-    // Typography (placeholder until the spec arrives)
     color: TEXT_BLACK,
     fontFamily: "Inter_600SemiBold",
     fontSize: 16,

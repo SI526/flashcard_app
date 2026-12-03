@@ -1,17 +1,23 @@
-import { AddIcon, TrashIcon } from "@/components/Icons";
+import {
+  AddIcon,
+  CheckLargeIcon,
+  CloseLargeIcon,
+  RadioIcon,
+  TrashIcon,
+} from "@/components/Icons";
 import PageBackground from "@/components/PageBackground";
+import PopupBackdrop from "@/components/PopupBackdrop";
 import {
     ERROR_RED,
     ORANGE,
     ORANGE_100,
     TEXT_BLACK,
-    TEXT_GREY,
     WHITE,
 } from "@/constants/theme";
 import { type Card, useDecks } from "@/store/decks";
-import { BlurView } from "expo-blur";
+import { setLeaveGuard } from "@/utils/leaveGuard";
 import { router, useLocalSearchParams } from "expo-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
     Modal,
     Pressable,
@@ -24,30 +30,66 @@ import {
 
 export default function EditDeck() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { getDeck, addCard, updateCard, deleteCard } = useDecks();
+  const { getDeck, addCard, updateCard, deleteCard, updateDeck, updateVisibility } =
+    useDecks();
   const deck = getDeck(id);
-  // A copy of the cards to edit on this page. Finish Editing saves it to Supabase.
+  // A copy of the deck to edit on this page. The check button saves it to Supabase.
+  const [title, setTitle] = useState(deck?.title ?? "");
+  const [description, setDescription] = useState(deck?.description ?? "");
+  const [isPublic, setIsPublic] = useState(deck?.isPublic ?? false);
   const [cards, setCards] = useState<Card[]>(deck?.cards ?? []);
   const [loadedId, setLoadedId] = useState(id);
-  const [loadedCards, setLoadedCards] = useState(deck?.cards);
+  const [loadedDeck, setLoadedDeck] = useState(deck);
   const [showCardErrors, setShowCardErrors] = useState(false);
+  const [titleError, setTitleError] = useState("");
+  const [descriptionError, setDescriptionError] = useState("");
   const [saveError, setSaveError] = useState("");
   const [isSaving, setIsSaving] = useState(false);
   const [confirmingCancel, setConfirmingCancel] = useState(false);
+  // Which box is being typed in, for the orange border (like Create New Deck).
+  const [focusedField, setFocusedField] = useState<"title" | "description" | null>(null);
+  // Content has scrolled under the top bar, which then shows its shadow.
+  const [scrolled, setScrolled] = useState(false);
+  // A tab tapped while there are unsaved edits: the tab switch to finish if they
+  // choose to discard (like Create New Deck).
+  const [pendingLeave, setPendingLeave] = useState<(() => void) | null>(null);
 
   // Tabs stay alive in the background, so start over when a different deck opens or
-  // its saved cards change (e.g. edited in Study). Not during a save or after a failed
-  // one, so unsaved edits stay on screen to try again.
-  if (
-    !isSaving &&
-    saveError === "" &&
-    (id !== loadedId || deck?.cards !== loadedCards)
-  ) {
+  // it changes elsewhere (e.g. a card edited in Study). Not during a save or after a
+  // failed one, so unsaved edits stay on screen to try again.
+  if (!isSaving && saveError === "" && (id !== loadedId || deck !== loadedDeck)) {
     setLoadedId(id);
-    setLoadedCards(deck?.cards);
+    setLoadedDeck(deck);
+    setTitle(deck?.title ?? "");
+    setDescription(deck?.description ?? "");
+    setIsPublic(deck?.isPublic ?? false);
     setCards(deck?.cards ?? []);
     setShowCardErrors(false);
+    setTitleError("");
+    setDescriptionError("");
   }
+
+  // Anything different from the saved deck, so X only asks when there's something to lose.
+  const hasChanges =
+    !!deck &&
+    (title !== deck.title ||
+      description !== deck.description ||
+      isPublic !== deck.isPublic ||
+      cards.length !== deck.cards.length ||
+      cards.some((card, index) => {
+        const saved = deck.cards[index];
+        return !saved || saved.id !== card.id || saved.term !== card.term || saved.answer !== card.answer;
+      }));
+
+  // While there are unsaved edits, the tab bar asks this page before leaving it,
+  // which shows the discard popup instead of leaving right away.
+  useEffect(() => {
+    if (!hasChanges || isSaving) return;
+    return setLeaveGuard("editdeck", (leave) => {
+      setPendingLeave(() => leave); // a function in state needs the () => wrapper
+      return true;
+    });
+  }, [hasChanges, isSaving]);
 
   function changeCardText(
     cardId: string,
@@ -76,21 +118,34 @@ export default function EditDeck() {
     );
   }
 
-  // Saves the page's cards to Supabase, then goes back to Preview.
+  // The check button: saves the title, description, visibility and cards to
+  // Supabase, then goes back to Preview. Empty fields show their errors instead.
   async function editingCard() {
     if (!deck) return;
     setSaveError("");
     setShowCardErrors(true);
+    const newTitle = title.trim();
+    const newDescription = description.trim();
+    setTitleError(newTitle === "" ? "Please enter a deck title." : "");
+    setDescriptionError(newDescription === "" ? "Please enter a deck description." : "");
     if (cards.length === 0) {
       setSaveError("Please add at least one flashcard before finishing.");
       return;
     }
-    if (cards.some((card) => card.term === "" || card.answer === "")) {
+    if (
+      newTitle === "" ||
+      newDescription === "" ||
+      cards.some((card) => card.term === "" || card.answer === "")
+    ) {
       return;
     }
 
     setIsSaving(true);
     try {
+      if (newTitle !== deck.title || newDescription !== deck.description) {
+        await updateDeck(id, { title: newTitle, description: newDescription });
+      }
+      if (isPublic !== deck.isPublic) await updateVisibility(id, isPublic);
       for (const card of cards) {
         const savedCard = deck.cards.find((saved) => saved.id === card.id);
         const { term, answer } = card;
@@ -120,56 +175,204 @@ export default function EditDeck() {
     }
   }
 
+  // Puts the form back to the saved deck.
+  function resetForm() {
+    setTitle(deck?.title ?? "");
+    setDescription(deck?.description ?? "");
+    setIsPublic(deck?.isPublic ?? false);
+    setCards(deck?.cards ?? []);
+    setShowCardErrors(false);
+    setTitleError("");
+    setDescriptionError("");
+    setSaveError("");
+  }
+
   // Throws away unsaved edits and goes back to Preview.
   function cancel() {
     setConfirmingCancel(false);
-    setCards(deck?.cards ?? []);
-    setShowCardErrors(false);
-    setSaveError("");
+    resetForm();
     router.navigate({ pathname: "/preview", params: { id } });
+  }
+
+  // X: asks first only if something was changed.
+  function close() {
+    if (hasChanges) setConfirmingCancel(true);
+    else cancel();
+  }
+
+  // "Yes, discard changes": after X, back to Preview; after tapping a tab, on to that tab.
+  function discard() {
+    const leave = pendingLeave;
+    if (leave) {
+      setPendingLeave(null);
+      resetForm();
+      leave();
+    } else {
+      cancel();
+    }
+  }
+
+  // "Cancel": closes the popup and stays on this page with the edits.
+  function keepEditing() {
+    setConfirmingCancel(false);
+    setPendingLeave(null);
   }
 
   if (!deck) return <Text>Deck not found</Text>;
 
   return (
     <PageBackground>
+      {/* X (cancel) on the left, check (save) on the right. The shadow shows only
+          once the page has scrolled under the bar. */}
+      <View style={[styles.topBar, scrolled && styles.topBarShadow]}>
+        <Pressable
+          role="button"
+          accessibilityLabel="Cancel editing"
+          onPress={close}
+          disabled={isSaving}
+          style={({ pressed }) => [styles.circleButton, pressed && styles.pressed]}
+        >
+          <CloseLargeIcon color={TEXT_BLACK} />
+        </Pressable>
+        <Pressable
+          role="button"
+          accessibilityLabel="Save changes"
+          onPress={editingCard}
+          disabled={isSaving}
+          aria-busy={isSaving}
+          style={({ pressed }) => [
+            styles.circleButton,
+            pressed && styles.pressed,
+            isSaving && styles.buttonDisabled,
+          ]}
+        >
+          <CheckLargeIcon color={TEXT_BLACK} />
+        </Pressable>
+      </View>
+
       <ScrollView
         contentContainerStyle={styles.container}
         keyboardShouldPersistTaps="handled"
+        onScroll={(event) => setScrolled(event.nativeEvent.contentOffset.y > 0)}
+        scrollEventThrottle={16}
       >
-        <View style={styles.header}>
-          <View style={styles.deckInfo}>
-            <Text style={styles.deckTitle}>{deck.title}</Text>
-            <Text style={styles.deckDescription}>{deck.description}</Text>
-          </View>
-          {/* Greyed out while editing, so unsaved changes can't be skipped. */}
-          <Pressable style={styles.startStudyButton} disabled>
-            <Text style={styles.startStudyText}>Start Studying</Text>
-          </Pressable>
-        </View>
-        {cards.map((card) => (
-          <View key={card.id} style={styles.card}>
-            <TextInput
-              value={card.term}
-              style={styles.term}
-              onChangeText={(text) => changeCardText(card.id, "term", text)}
-            />
-            <Text style={styles.cardLabel}>Term</Text>
-            {showCardErrors && card.term === "" && (
-              <Text style={styles.errorTermDef}>Please enter a term.</Text>
-            )}
-            <TextInput
-              value={card.answer}
-              style={styles.answer}
-              onChangeText={(text) => changeCardText(card.id, "answer", text)}
-              multiline
-            />
-            <Text style={styles.cardLabel}>Definition</Text>
-            {showCardErrors && card.answer === "" && (
-              <Text style={styles.errorTermDef}>
-                Please enter a definition.
+        {/* Title, description and Visible to, styled like Create New Deck */}
+        <View style={styles.deckFields}>
+          <View style={styles.field}>
+            <View
+              style={[
+                styles.inputGroup,
+                focusedField === "title" && styles.groupFocused,
+                titleError !== "" && styles.groupError,
+              ]}
+            >
+              <TextInput
+                placeholder="Title"
+                placeholderTextColor="#6D717F"
+                value={title}
+                onChangeText={(text) => {
+                  setTitle(text);
+                  setTitleError("");
+                }}
+                onFocus={() => setFocusedField("title")}
+                onBlur={() => setFocusedField(null)}
+                accessibilityLabel="Deck title"
+                style={styles.input}
+              />
+            </View>
+            {titleError !== "" ? (
+              <Text style={styles.fieldError}>{titleError}</Text>
+            ) : (
+              <Text style={[styles.helperText, focusedField === "title" && styles.helperTextFocused]}>
+                Add name of deck!
               </Text>
             )}
+          </View>
+
+          <View style={styles.field}>
+            <View
+              style={[
+                styles.inputGroup,
+                focusedField === "description" && styles.groupFocused,
+                descriptionError !== "" && styles.groupError,
+              ]}
+            >
+              <TextInput
+                placeholder="Add a description..."
+                placeholderTextColor="#6D717F"
+                value={description}
+                onChangeText={(text) => {
+                  setDescription(text);
+                  setDescriptionError("");
+                }}
+                onFocus={() => setFocusedField("description")}
+                onBlur={() => setFocusedField(null)}
+                accessibilityLabel="Deck description"
+                style={styles.input}
+              />
+            </View>
+            {descriptionError !== "" ? (
+              <Text style={styles.fieldError}>{descriptionError}</Text>
+            ) : (
+              <Text
+                style={[styles.helperText, focusedField === "description" && styles.helperTextFocused]}
+              >
+                Add a short description of study materials.
+              </Text>
+            )}
+          </View>
+
+          <View style={styles.visibility} role="radiogroup" aria-label="Visible to">
+            <Text style={styles.visibilityLabel}>Visible to</Text>
+            <View style={styles.visibilityOptions}>
+              {([true, false] as const).map((option) => {
+                const selected = isPublic === option;
+                return (
+                  <Pressable
+                    key={String(option)}
+                    role="radio"
+                    aria-checked={selected}
+                    onPress={() => setIsPublic(option)}
+                    style={styles.visibilityOption}
+                  >
+                    <RadioIcon color={ORANGE} selected={selected} />
+                    <Text style={styles.visibilityText}>{option ? "Everyone" : "Just me"}</Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+        </View>
+
+        {cards.map((card) => (
+          <View key={card.id} style={styles.card}>
+            {/* Term line with its label (and error) under it */}
+            <View style={styles.cardField}>
+              <TextInput
+                value={card.term}
+                style={styles.term}
+                onChangeText={(text) => changeCardText(card.id, "term", text)}
+                accessibilityLabel="Term"
+              />
+              <Text style={styles.cardLabel}>Term</Text>
+              {showCardErrors && card.term === "" && (
+                <Text style={styles.errorTermDef}>Please enter a term.</Text>
+              )}
+            </View>
+            {/* Definition line with its label (and error) under it */}
+            <View style={styles.cardField}>
+              <TextInput
+                value={card.answer}
+                style={styles.answer}
+                onChangeText={(text) => changeCardText(card.id, "answer", text)}
+                multiline
+                accessibilityLabel="Definition"
+              />
+              <Text style={styles.cardLabel}>Definition</Text>
+              {showCardErrors && card.answer === "" && (
+                <Text style={styles.errorTermDef}>Please enter a definition.</Text>
+              )}
+            </View>
             {/* Faded and off when it's the only card left */}
             <Pressable
               onPress={() => removeCard(card.id)}
@@ -182,57 +385,47 @@ export default function EditDeck() {
             </Pressable>
           </View>
         ))}
+
+        <Pressable
+          role="button"
+          onPress={addNewCard}
+          style={({ pressed }) => [styles.addCardButton, pressed && styles.pressed]}
+        >
+          <Text style={styles.addCardText}>Add New Card</Text>
+          <AddIcon color={WHITE} />
+        </Pressable>
+        {saveError !== "" && (
+          <Text role="alert" style={styles.errorText}>
+            {saveError}
+          </Text>
+        )}
       </ScrollView>
 
-      {/* Sits on top of the page, so the buttons stay put while the cards scroll. */}
-      <View style={styles.stickyButtons}>
-        {saveError !== "" && <Text style={styles.errorText}>{saveError}</Text>}
-        <View style={styles.buttonRow}>
-          <Pressable onPress={addNewCard} style={styles.addCardButton}>
-            <Text style={styles.addCardText}>Add New Card</Text>
-            <AddIcon color={ORANGE} />
-          </Pressable>
-          <Pressable
-            onPress={editingCard}
-            style={[styles.editingButton, isSaving && styles.buttonDisabled]}
-            disabled={isSaving}
-          >
-            <Text style={styles.editingText}>Finish Editing</Text>
-          </Pressable>
-        </View>
-        <Pressable
-          onPress={() => setConfirmingCancel(true)}
-          disabled={isSaving}
-        >
-          <Text style={styles.cancelText}>Cancel</Text>
-        </Pressable>
-      </View>
-
       <Modal
-        visible={confirmingCancel}
+        visible={confirmingCancel || pendingLeave !== null}
         transparent
         animationType="fade"
-        onRequestClose={() => setConfirmingCancel(false)}
+        onRequestClose={keepEditing}
       >
         <View style={styles.cancelOverlay}>
-          {/* intensity 10 is Figma's blur(2px) */}
-          <BlurView
-            intensity={10}
-            tint="dark"
-            style={StyleSheet.absoluteFill}
-          />
+          <PopupBackdrop />
           <View style={styles.cancelBox} role="alertdialog" aria-modal>
             <Text style={styles.cancelTitle}>
               Are you sure you want to discard changes?
             </Text>
             <Pressable
-              style={styles.keepEditingButton}
-              onPress={() => setConfirmingCancel(false)}
+              role="button"
+              style={({ pressed }) => [styles.discardButton, pressed && styles.pressed]}
+              onPress={discard}
             >
-              <Text style={styles.keepEditingText}>No, keep editing</Text>
-            </Pressable>
-            <Pressable style={styles.discardButton} onPress={cancel}>
               <Text style={styles.discardText}>Yes, discard changes</Text>
+            </Pressable>
+            <Pressable
+              role="button"
+              style={({ pressed }) => [styles.keepEditingButton, pressed && styles.pressed]}
+              onPress={keepEditing}
+            >
+              <Text style={styles.keepEditingText}>Cancel</Text>
             </Pressable>
           </View>
         </View>
@@ -242,57 +435,146 @@ export default function EditDeck() {
 }
 
 const styles = StyleSheet.create({
+  // padding: 60px 48px 24px 48px; X and check at opposite ends. Stays at the top
+  // while the page scrolls under it.
+  topBar: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    paddingTop: 60,
+    paddingHorizontal: 48,
+    paddingBottom: 24,
+    backgroundColor: "#FFF5EB", // Primary-50
+    zIndex: 1,
+  },
+  topBarShadow: {
+    boxShadow: "0 2px 8px 0 rgba(19, 25, 39, 0.10)",
+  },
+  // Same 38px grey circle as Deck Preview's Back and More buttons
+  circleButton: {
+    width: 38,
+    height: 38,
+    padding: 4,
+    justifyContent: "center",
+    alignItems: "center",
+    flexShrink: 0,
+    borderRadius: 100,
+    backgroundColor: "rgba(158, 162, 174, 0.20)", // Grey-400 at 20%
+  },
+  pressed: {
+    opacity: 0.8,
+  },
   container: {
     flexGrow: 1, // not flex: 1, which would stop long decks from scrolling
     padding: 24,
-    paddingTop: 84, // no header on this tab, so keep the content below the status bar
-    paddingBottom: 140, // room to scroll the last card above the sticky buttons
+    paddingBottom: 48,
   },
-  // Wraps the title, description, and Start Studying button
-  header: {
-    width: "100%", // width: 265px → full width, capped at 265
-    maxWidth: 265,
+  // Title, description and Visible to: column, gap 16, full width
+  deckFields: {
+    flexDirection: "column",
+    alignItems: "flex-start",
+    alignSelf: "stretch",
+    gap: 16,
+    marginBottom: 24, // + the first card's 12 marginTop = 36 above the cards, like Create
+  },
+  // ─── From Create New Deck ───
+  field: {
+    alignSelf: "stretch",
+    gap: 8,
+  },
+  inputGroup: {
+    flexDirection: "row",
+    padding: 12,
+    alignItems: "center",
+    gap: 12,
+    alignSelf: "stretch",
+    borderRadius: 12,
+    borderWidth: 1.5,
+    borderColor: ORANGE_100,
+    backgroundColor: WHITE,
+  },
+  groupFocused: {
+    borderColor: ORANGE,
+  },
+  groupError: {
+    borderColor: ERROR_RED,
+  },
+  input: {
+    flexGrow: 1,
+    flexShrink: 0,
+    flexBasis: 0,
+    height: 24, // the 24 line height; lineHeight on a TextInput cuts the text off on iOS
+    padding: 0, // the box's 12px padding is the only space around the text
+    textAlignVertical: "center", // Android: keep the text in the middle of the 24
+    includeFontPadding: false,
+    color: TEXT_BLACK,
+    fontFamily: "Inter_400Regular",
+    fontSize: 16,
+  },
+  helperText: {
+    color: "#6D717F",
+    fontFamily: "Inter_400Regular",
+    fontSize: 14,
+    lineHeight: 20,
+  },
+  helperTextFocused: {
+    color: ORANGE,
+  },
+  fieldError: {
+    color: ERROR_RED,
+    fontFamily: "Inter_400Regular",
+    fontSize: 14,
+    lineHeight: 20,
+  },
+  visibility: {
+    alignSelf: "stretch",
     flexDirection: "column",
     alignItems: "flex-start",
     gap: 16,
-    marginBottom: 20, // with the first card's marginTop, 32 from the button like the mockup
   },
-  // Wraps the title + description
-  deckInfo: {
-    flexDirection: "column",
+  visibilityLabel: {
+    color: TEXT_BLACK,
+    fontFamily: "Inter_700Bold",
+    fontSize: 14,
+    lineHeight: 20,
+  },
+  visibilityOptions: {
+    flexDirection: "row",
     alignItems: "flex-start",
-    gap: 12,
-    alignSelf: "stretch",
+    gap: 16,
   },
-  deckTitle: {
-    alignSelf: "stretch",
-    fontFamily: "Inter_600SemiBold",
-    fontSize: 28,
-    lineHeight: 34,
+  visibilityOption: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 8,
   },
-  deckDescription: {
-    alignSelf: "stretch",
-    color: "#000",
+  visibilityText: {
+    color: TEXT_BLACK,
     fontFamily: "Inter_400Regular",
     fontSize: 16,
     lineHeight: 24,
   },
-  // Card styles match create.tsx
   card: {
-    width: "100%", // width: 345px → full width inside the page padding
-    paddingVertical: 12,
-    paddingHorizontal: 20,
+    width: "100%",
+    flexDirection: "column",
+    padding: 12,
     justifyContent: "center",
+    alignItems: "center",
+    gap: 10, // between the term, the definition and the trash button
     marginTop: 12,
     borderRadius: 8,
     borderWidth: 1,
     borderColor: ORANGE_100,
     backgroundColor: WHITE,
   },
+  cardField: {
+    alignSelf: "stretch",
+  },
   term: {
     height: 27,
     alignSelf: "stretch",
     paddingVertical: 0, // padding would cut off the text in a 27-tall box
+    textAlignVertical: "center",
     borderBottomWidth: 1,
     borderBottomColor: ORANGE_100,
     color: TEXT_BLACK,
@@ -302,8 +584,9 @@ const styles = StyleSheet.create({
   answer: {
     minHeight: 27, // grows for long definitions, since this input is multiline
     alignSelf: "stretch",
-    paddingVertical: 0,
-    marginTop: 12,
+    paddingTop: 0,
+    paddingBottom: 0,
+    textAlignVertical: "center",
     borderBottomWidth: 1,
     borderBottomColor: ORANGE_100,
     color: TEXT_BLACK,
@@ -334,93 +617,38 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     borderWidth: 1.5,
     borderColor: ORANGE,
-    marginTop: 12,
   },
-  startStudyButton: {
-    alignSelf: "flex-start",
-    height: 40,
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-    justifyContent: "center",
-    alignItems: "center",
-    borderRadius: 12,
-    backgroundColor: TEXT_GREY, // grey: disabled while editing (Figma icon-grey, #9EA2AE)
-  },
-  startStudyText: {
-    color: WHITE, // white so it shows on the grey button
-    textAlign: "center",
-    fontFamily: "Inter_600SemiBold",
-    fontSize: 14,
-    lineHeight: 16,
-  },
-  stickyButtons: {
-    position: "absolute",
-    left: 0,
-    right: 0,
-    bottom: 0,
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-    justifyContent: "center",
-    alignItems: "center",
-    gap: 16,
-    backgroundColor: "rgba(255, 255, 255, 0.90)",
-  },
-  buttonRow: {
-    flexDirection: "row",
-    justifyContent: "center",
-    alignItems: "center",
-    gap: 16,
-    alignSelf: "stretch",
-  },
+  // Filled orange, centered under the cards
   addCardButton: {
-    flex: 1, // shares the row equally with Finish Editing
+    alignSelf: "center",
     flexDirection: "row",
-    height: 40,
+    minHeight: 40,
     paddingVertical: 12,
     paddingHorizontal: 16,
     justifyContent: "center",
     alignItems: "center",
     gap: 8,
+    marginTop: 36,
     borderRadius: 12,
-    borderWidth: 1.5,
-    borderColor: ORANGE,
+    backgroundColor: ORANGE,
   },
   addCardText: {
-    color: ORANGE,
-    textAlign: "center",
-    fontFamily: "Inter_600SemiBold",
-    fontSize: 14,
-    lineHeight: 16,
-  },
-  editingText: {
     color: WHITE,
     textAlign: "center",
     fontFamily: "Inter_600SemiBold",
     fontSize: 14,
     lineHeight: 16,
   },
-  editingButton: {
-    flex: 1, // shares the row equally with Add New Card
-    height: 40,
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-    justifyContent: "center",
-    alignItems: "center",
-    borderRadius: 12,
-    backgroundColor: ORANGE,
-  },
   buttonDisabled: {
     opacity: 0.5, // faded while saving
   },
   errorText: {
+    marginTop: 16,
     color: ERROR_RED,
     textAlign: "center",
-  },
-  cancelText: {
-    color: TEXT_GREY,
-    fontFamily: "Inter_700Bold",
-    fontSize: 12,
-    lineHeight: 16,
+    fontFamily: "Inter_400Regular",
+    fontSize: 14,
+    lineHeight: 20,
   },
   // The dimmed layer covering the whole screen behind the cancel box
   cancelOverlay: {
@@ -428,7 +656,6 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     alignItems: "center",
     padding: 21,
-    backgroundColor: "rgba(20, 17, 15, 0.48)",
   },
   // The box holding the question and the two buttons
   cancelBox: {
@@ -450,8 +677,9 @@ const styles = StyleSheet.create({
     fontSize: 16,
     lineHeight: 24,
   },
-  keepEditingButton: {
-    height: 48,
+  // "Yes, discard changes": filled orange; height 48, padding 14px 20px
+  discardButton: {
+    minHeight: 48,
     paddingVertical: 14,
     paddingHorizontal: 20,
     justifyContent: "center",
@@ -460,25 +688,24 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     backgroundColor: ORANGE,
   },
-  keepEditingText: {
+  discardText: {
     color: WHITE,
     textAlign: "center",
     fontFamily: "Inter_600SemiBold",
     fontSize: 16,
     lineHeight: 20,
   },
-  discardButton: {
-    height: 48,
+  // "Cancel": orange text, no fill or border; height 48, padding 14px 20px, radius 12
+  keepEditingButton: {
+    minHeight: 48,
     paddingVertical: 14,
     paddingHorizontal: 20,
     justifyContent: "center",
     alignItems: "center",
     alignSelf: "stretch",
     borderRadius: 12,
-    borderWidth: 1.5,
-    borderColor: ORANGE,
   },
-  discardText: {
+  keepEditingText: {
     color: ORANGE,
     textAlign: "center",
     fontFamily: "Inter_600SemiBold",

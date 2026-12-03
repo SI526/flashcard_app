@@ -507,3 +507,100 @@ export function AccountsCenterIcon({ color, size = 20 }: IconProps) {
     </Svg>
   );
 }
+
+
+// A circular arrow, for "Reset progress".
+export function ResetIcon({ color, size = 24 }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path
+        d="M21.1679 8C19.6247 4.46819 16.1006 2 12 2C6.47715 2 2 6.47715 2 12C2 17.5228 6.47715 22 12 22C17.5228 22 22 17.5228 22 12"
+        stroke={color}
+        {...stroke}
+      />
+      <Path d="M17 8H21.4C21.7314 8 22 7.73137 22 7.4V3" stroke={color} {...stroke} />
+    </Svg>
+  );
+}
+
+// X for closing a full page (Set info), 30 × 30 like the other top-bar icons.
+export function CloseLargeIcon({ color, size = 30 }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 30 30" fill="none">
+      <Path
+        d="M8.44783 21.5533L15.0011 15M15.0011 15L21.5544 8.4467M15.0011 15L8.44783 8.4467M15.0011 15L21.5544 21.5533"
+        stroke={color}
+        {...stroke}
+      />
+    </Svg>
+  );
+}
+
+// Check for saving a full page (Edit deck), 30 × 30 to match CloseLargeIcon.
+export function CheckLargeIcon({ color, size = 30 }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 30 30" fill="none">
+      <Path d="M6.25 16.25L11.25 21.25L23.75 8.75" stroke={color} {...stroke} />
+    </Svg>
+  );
+}
+
+// ─── Deck Preview's More menu (Edit deck, Set info, Reset progress, Delete Set) ───
+// All 30 × 30 so the labels line up.
+
+// The 23 × 23 pencil, centered in a 30 × 30 box like the other menu icons.
+export function MenuPencilIcon({ color, size = 30 }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="-3.5 -3.5 30 30" fill="none">
+      <Path
+        d="M13.825 3.53955L16.0286 1.33601C16.8096 0.554962 18.076 0.554962 18.857 1.33601L21.3319 3.81088C22.1129 4.59193 22.1129 5.85826 21.3319 6.63931L19.1283 8.84285M13.825 3.53955L1.67695 15.6876C1.34487 16.0197 1.14024 16.4581 1.09892 16.9259L0.754057 20.8297C0.699286 21.4497 1.21816 21.9686 1.83817 21.9138L5.74203 21.569C6.20983 21.5276 6.64817 21.323 6.98025 20.9909L19.1283 8.84285M13.825 3.53955L19.1283 8.84285"
+        stroke={color}
+        {...stroke}
+      />
+    </Svg>
+  );
+}
+
+export function MenuInfoIcon({ color, size = 30 }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 30 30" fill="none">
+      <Path d="M15 14.375V20.625" stroke={color} {...stroke} />
+      <Path d="M15 9.3875L15.0125 9.37361" stroke={color} {...stroke} />
+      <Path
+        d="M27.5 15C27.5 21.9036 21.9036 27.5 15 27.5C8.09644 27.5 2.5 21.9036 2.5 15C2.5 8.09644 8.09644 2.5 15 2.5C21.9036 2.5 27.5 8.09644 27.5 15Z"
+        stroke={color}
+        {...stroke}
+      />
+    </Svg>
+  );
+}
+
+export function MenuRestartIcon({ color, size = 30 }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 30 30" fill="none">
+      <Path
+        d="M27.3603 16.875C26.4557 22.8891 21.2663 27.5 15 27.5C8.09644 27.5 2.5 21.9036 2.5 15C2.5 8.09644 8.09644 2.5 15 2.5C20.1258 2.5 24.531 5.58524 26.4599 10"
+        stroke={color}
+        {...stroke}
+      />
+      <Path d="M21.25 10H26.9C27.2314 10 27.5 9.73137 27.5 9.4V3.75" stroke={color} {...stroke} />
+    </Svg>
+  );
+}
+
+export function MenuTrashIcon({ color, size = 30 }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 30 30" fill="none">
+      <Path
+        d="M25 11.25L22.5062 25.4329C22.2961 26.6283 21.2577 27.5 20.0441 27.5H9.95592C8.74224 27.5 7.70387 26.6283 7.4937 25.4329L5 11.25"
+        stroke={color}
+        {...stroke}
+      />
+      <Path
+        d="M26.25 7.5H19.2188M3.75 7.5H10.7812M10.7812 7.5V5C10.7812 3.61929 11.9005 2.5 13.2812 2.5H16.7188C18.0995 2.5 19.2188 3.61929 19.2188 5V7.5M10.7812 7.5H19.2188"
+        stroke={color}
+        {...stroke}
+      />
+    </Svg>
+  );
+}

@@ -39,6 +39,8 @@ type DeckStore = {
   getDeck: (id: string) => Deck | undefined;
   updateDeck: (deckId: string, changes: { title: string; description: string }) => Promise<void>;
   updateStatus: (deckId: string, status: DeckStatus) => Promise<void>;
+  updateVisibility: (deckId: string, isPublic: boolean) => Promise<void>;
+  deleteDeck: (deckId: string) => Promise<void>;
   addCard: (deckId: string, card: NewCard) => Promise<string>;
   addCards: (deckId: string, cards: NewCard[]) => Promise<void>;
   updateCard: (
@@ -201,6 +203,34 @@ export function DeckProvider({ children }: { children: ReactNode }) {
     );
   }
 
+  // "Visible to" from Set info: Everyone (shows on Community) or Just me. Saves in
+  // Supabase first, then updates the screen; throws if saving fails. Making it
+  // public sets `published_at` to now, so it shows under Community's "Recently Added".
+  async function updateVisibility(deckId: string, isPublic: boolean) {
+    const { error } = await supabase
+      .from("decks")
+      .update(
+        isPublic
+          ? { is_public: true, published_at: new Date().toISOString() }
+          : { is_public: false },
+      )
+      .eq("id", deckId);
+    if (error) throw new Error(error.message);
+    setDecks((previousDecks) =>
+      previousDecks.map((deck) => (deck.id === deckId ? { ...deck, isPublic } : deck)),
+    );
+  }
+
+  // Deletes a deck in Supabase first; its cards and saved study session go with it
+  // (on delete cascade). If that fails, the deck stays and this throws.
+  async function deleteDeck(deckId: string) {
+    const { data, error } = await supabase.from("decks").delete().eq("id", deckId).select("id");
+    if (error) throw new Error(error.message);
+    // Nothing deleted (e.g. not allowed): treat it as a failure, not a success.
+    if (data.length === 0) throw new Error("The deck wasn’t deleted.");
+    setDecks((previousDecks) => previousDecks.filter((deck) => deck.id !== deckId));
+  }
+
   // Saves a new card at the end of the deck, then returns its id.
   // Throws an Error if saving fails.
   async function addCard(deckId: string, card: NewCard) {
@@ -302,6 +332,8 @@ export function DeckProvider({ children }: { children: ReactNode }) {
         getDeck,
         updateDeck,
         updateStatus,
+        updateVisibility,
+        deleteDeck,
         addCard,
         addCards,
         updateCard,

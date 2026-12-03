@@ -17,18 +17,23 @@ import { scheduleOnRN } from "react-native-worklets";
 
 type CelebrationToastProps = {
   message: string;
-  // When given, the toast can be swiped sideways to close it.
+  // When given, the toast can be swiped away to close it: sideways (with a
+  // "Swipe to dismiss" hint), or up when `swipeUp` is set (no hint).
   onDismiss?: () => void;
+  swipeUp?: boolean;
+  // Smaller mascot and padding, to fit over Study's progress area (the
+  // "10 cards done!" milestones) without covering the flashcard.
+  compact?: boolean;
 };
 
-// How far (px) the toast must be dragged sideways to close it.
+// How far (px) the toast must be dragged sideways, or up, to close it.
 const DISMISS_DISTANCE = 70;
+const SWIPE_UP_DISTANCE = 30;
 const CONFETTI_MS = 1350;
 const HOP_MS = 700;
 
 // Confetti strips: horizontal position (% of the toast) and color, plus where in
-// the fall each one starts so they don't all drop together. From the designers'
-// Figma Make prototype.
+// the fall each one starts so they don't all drop together. From the prototype.
 const CONFETTI = [
   { left: 10, color: "#D93E39", offset: 0 },
   { left: 19, color: "#F2B84B", offset: 0.75 },
@@ -49,12 +54,18 @@ const CONFETTI = [
 // A white card with the brain mascot hopping and confetti falling behind it.
 // With reduced motion on, the mascot stays still and the confetti rests at the
 // bottom of the toast.
-export default function CelebrationToast({ message, onDismiss }: CelebrationToastProps) {
+export default function CelebrationToast({
+  message,
+  onDismiss,
+  swipeUp = false,
+  compact = false,
+}: CelebrationToastProps) {
   const reduceMotion = useReducedMotion();
   const shown = useSharedValue(reduceMotion ? 1 : 0);
   const hop = useSharedValue(0);
   const fall = useSharedValue(0);
   const dragX = useSharedValue(0);
+  const dragY = useSharedValue(0);
 
   useEffect(() => {
     if (Platform.OS !== "web") AccessibilityInfo.announceForAccessibility(message);
@@ -73,8 +84,29 @@ export default function CelebrationToast({ message, onDismiss }: CelebrationToas
     fall.set(withRepeat(withTiming(1, { duration: CONFETTI_MS, easing: Easing.linear }), -1));
   }, [reduceMotion, shown, hop, fall]);
 
+  // Swipe up to close (milestones): it follows the finger up only, then slides
+  // away; a short swipe springs back.
+  const panUp = Gesture.Pan()
+    .enabled(onDismiss !== undefined && swipeUp)
+    .activeOffsetY([-10, 10])
+    .failOffsetX([-20, 20])
+    .onUpdate((e) => {
+      dragY.set(Math.min(0, e.translationY));
+    })
+    .onEnd((e) => {
+      if (e.translationY > -SWIPE_UP_DISTANCE || !onDismiss) {
+        dragY.set(withSpring(0));
+        return;
+      }
+      dragY.set(
+        withTiming(-160, { duration: 180 }, () => {
+          scheduleOnRN(onDismiss);
+        }),
+      );
+    });
+
   const pan = Gesture.Pan()
-    .enabled(onDismiss !== undefined)
+    .enabled(onDismiss !== undefined && !swipeUp)
     .activeOffsetX([-10, 10])
     .failOffsetY([-15, 15])
     .onUpdate((e) => {
@@ -94,10 +126,13 @@ export default function CelebrationToast({ message, onDismiss }: CelebrationToas
     });
 
   const toastStyle = useAnimatedStyle(() => ({
-    opacity: shown.get() * interpolate(Math.abs(dragX.get()), [0, 300], [1, 0], "clamp"),
+    opacity:
+      shown.get() *
+      interpolate(Math.abs(dragX.get()), [0, 300], [1, 0], "clamp") *
+      interpolate(-dragY.get(), [0, 120], [1, 0], "clamp"),
     transform: [
       { translateX: dragX.get() },
-      { translateY: (1 - shown.get()) * -10 },
+      { translateY: (1 - shown.get()) * -10 + dragY.get() },
       { scale: 0.96 + shown.get() * 0.04 },
     ],
   }));
@@ -110,13 +145,13 @@ export default function CelebrationToast({ message, onDismiss }: CelebrationToas
   }));
 
   return (
-    <GestureDetector gesture={pan}>
+    <GestureDetector gesture={swipeUp ? panUp : pan}>
       <Animated.View
         role="status"
         aria-live="polite"
         accessibilityActions={onDismiss ? [{ name: "escape" }, { name: "activate", label: "Dismiss" }] : undefined}
         onAccessibilityAction={onDismiss}
-        style={[styles.toast, toastStyle]}
+        style={[styles.toast, compact && styles.toastCompact, toastStyle]}
       >
         <View style={styles.confetti} aria-hidden pointerEvents="none">
           {CONFETTI.map((piece, index) => (
@@ -126,14 +161,14 @@ export default function CelebrationToast({ message, onDismiss }: CelebrationToas
         <Animated.View style={mascotStyle}>
           <Image
             source={require("@/assets/images/mascot.png")}
-            style={styles.mascot}
+            style={[styles.mascot, compact && styles.mascotCompact]}
             contentFit="contain"
             accessibilityIgnoresInvertColors
           />
         </Animated.View>
         <View style={styles.copy}>
           <Text style={styles.message}>{message}</Text>
-          {onDismiss && <Text style={styles.dismissHint}>Swipe to dismiss</Text>}
+          {onDismiss && !swipeUp && <Text style={styles.dismissHint}>Swipe to dismiss</Text>}
         </View>
       </Animated.View>
     </GestureDetector>
@@ -188,6 +223,14 @@ const styles = StyleSheet.create({
     backgroundColor: "rgba(255, 255, 255, 0.97)",
     boxShadow: "0 12px 34px rgba(105, 47, 8, 0.15)",
   },
+  toastCompact: {
+    minHeight: 0,
+    gap: 10,
+    paddingVertical: 8,
+    paddingLeft: 10,
+    paddingRight: 16,
+    borderRadius: 18,
+  },
   // Clipped to the toast's rounded shape, so the confetti stays inside it.
   confetti: {
     ...StyleSheet.absoluteFill,
@@ -203,6 +246,10 @@ const styles = StyleSheet.create({
   mascot: {
     width: 88,
     height: 88,
+  },
+  mascotCompact: {
+    width: 60,
+    height: 60,
   },
   copy: {
     flex: 1,

@@ -205,7 +205,7 @@ const styles = StyleSheet.create({
     fontFamily: "Inter_700Bold",
   },
   buttonContainer: {
-    height: 40,
+    minHeight: 40,
     paddingVertical: 12,
     paddingHorizontal: 16,
     justifyContent: "center",

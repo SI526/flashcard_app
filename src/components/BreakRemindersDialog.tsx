@@ -17,7 +17,8 @@ const STEP_MINUTES = 5;
 //   Reminders off: "Break reminders" with Cancel / Save reminders, starting at the defaults.
 //   Reminders on:  "Update your reminders" with Cancel / Update / Delete Reminder,
 //                  starting at the saved settings.
-// Saving or deleting updates the user's account, then closes. Cancel just closes.
+// Saving or deleting updates the user's account, then calls onClose (back to Settings).
+// Cancel calls onClose without saving. Keep reminders goes back to the Update popup.
 export default function BreakRemindersDialog({ onClose }: { onClose: () => void }) {
   const { breakReminders, saveBreakReminders } = useAuth();
   // Decided once when the popup opens, so the title doesn't flip while it's closing.
@@ -52,8 +53,8 @@ export default function BreakRemindersDialog({ onClose }: { onClose: () => void 
         <View style={styles.textGroup}>
           <Text style={styles.title}>Delete break reminders?</Text>
           <Text style={styles.description}>
-            All active break reminders, the reminder interval, and break duration settings
-            will be removed.
+            All active break reminders, reminder intervals, and break duration settings will be
+            removed.
           </Text>
         </View>
         {saveError !== "" && <Text style={styles.errorText}>{saveError}</Text>}
@@ -63,8 +64,15 @@ export default function BreakRemindersDialog({ onClose }: { onClose: () => void 
             {isSaving && <ActivityIndicator color={WHITE} />}
             <Text style={styles.saveText}>{isSaving ? "Deleting…" : "Delete reminders"}</Text>
           </Pressable>
-          {/* Keep reminders closes everything; nothing changes */}
-          <Pressable style={styles.cancelButton} onPress={onClose} disabled={isSaving}>
+          {/* Keep reminders: back to the Update popup; nothing changes */}
+          <Pressable
+            style={styles.cancelButton}
+            onPress={() => {
+              setSaveError("");
+              setConfirmingDelete(false);
+            }}
+            disabled={isSaving}
+          >
             <Text style={styles.cancelText}>Keep reminders</Text>
           </Pressable>
         </View>
@@ -79,7 +87,7 @@ export default function BreakRemindersDialog({ onClose }: { onClose: () => void 
         <Text style={styles.title}>{isUpdating ? "Update your reminders" : "Break reminders"}</Text>
         <Text style={styles.description}>
           {isUpdating
-            ? "Choose how often you’d like a reminder and how long you’d like to rest."
+            ? "Choose your reminder interval and break duration. Tap the sliders to adjust."
             : "Choose how often you’d like a reminder and how long you’d like to rest. You can always edit this."}
         </Text>
       </View>
@@ -285,6 +293,6 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     alignItems: "center",
     borderRadius: 12,
-    backgroundColor: "#D92D20", // red from the mockup (estimated)
+    backgroundColor: "#D92D20",
   },
 });

@@ -1,3 +1,4 @@
+import PopupBackdrop from "@/components/PopupBackdrop";
 import { ORANGE, TEXT_BLACK, WHITE } from "@/constants/theme";
 import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
 
@@ -20,6 +21,7 @@ export default function BreakTimeDialog({ visible, secondsLeft, onDismiss }: Bre
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onDismiss}>
       <View style={styles.overlay}>
+        <PopupBackdrop />
         <View style={styles.dialog} role="alertdialog" aria-modal>
           <View style={styles.textGroup}>
             <Text style={styles.title}>Time to take a break!</Text>
@@ -55,7 +57,6 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     alignItems: "center",
     padding: 24,
-    backgroundColor: "rgba(20, 17, 15, 0.48)",
   },
   dialog: {
     width: "100%",

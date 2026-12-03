@@ -1,3 +1,4 @@
+import PopupBackdrop from "@/components/PopupBackdrop";
 import AddedToast from "@/components/AddedToast";
 import ImportDeckSheet from "@/components/ImportDeckSheet";
 import PageBackground from "@/components/PageBackground";
@@ -16,19 +17,36 @@ import { useDecks } from "@/store/decks";
 import type { ImportResult } from "@/utils/importDeck";
 import { setLeaveGuard } from "@/utils/leaveGuard";
 import { router } from "expo-router";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Modal,
+  type NativeSyntheticEvent,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
+  type TextInputKeyPressEventData,
   View,
 } from "react-native";
 
 // About how long the Import Study Deck sheet takes to slide away.
 const SHEET_CLOSE_MS = 400;
+
+// Keyboard shortcuts while typing (web, or a hardware keyboard):
+//   Tab / Shift+Tab: next / previous text box (title, description, then each
+//     card's term and definition), skipping the delete buttons in between.
+//   Enter: title → description → first card; in a card, the next card's term
+//     (a new card is added after the last one). Shift+Enter still adds a new
+//     line to a definition on web.
+type FieldKey = "title" | "description" | `${number}-term` | `${number}-answer`;
+
+// On web the key event is React's own (it has shiftKey and preventDefault).
+type WebKeyEvent = NativeSyntheticEvent<TextInputKeyPressEventData> & {
+  shiftKey?: boolean;
+  preventDefault: () => void;
+};
 
 export default function CreateScreen() {
   // The Import Study Deck sheet; the green "12 cards were imported" pill after an
@@ -161,10 +179,76 @@ export default function CreateScreen() {
     );
   }
   function addCard() {
-    setCards((previousCards) => [
-      ...previousCards,
-      { id: Date.now(), term: "", answer: "" },
-    ]);
+    const id = Date.now();
+    setCards((previousCards) => [...previousCards, { id, term: "", answer: "" }]);
+    return id;
+  }
+
+  // ─── Keyboard navigation between text boxes ───
+  const inputs = useRef(new Map<FieldKey, TextInput>());
+  // A box to focus once it exists (a card added by Enter renders on the next pass).
+  const pendingFocus = useRef<FieldKey | null>(null);
+
+  // Saves (or forgets) each text box, so the keys below can move focus to it.
+  function setInput(key: FieldKey, input: TextInput | null) {
+    if (input) inputs.current.set(key, input);
+    else inputs.current.delete(key);
+  }
+
+  useEffect(() => {
+    const key = pendingFocus.current;
+    if (key === null) return;
+    pendingFocus.current = null;
+    inputs.current.get(key)?.focus();
+  }, [cards]);
+
+  function focusField(key: FieldKey) {
+    inputs.current.get(key)?.focus();
+  }
+
+  // Tab / Shift+Tab, through every text box top to bottom. At either end, Tab
+  // leaves the form as normal (returns false).
+  function moveFocus(from: FieldKey, step: 1 | -1) {
+    const order: FieldKey[] = [
+      "title",
+      "description",
+      ...cards.flatMap((card): FieldKey[] => [`${card.id}-term`, `${card.id}-answer`]),
+    ];
+    const next = order[order.indexOf(from) + step];
+    if (next === undefined) return false;
+    focusField(next);
+    return true;
+  }
+
+  // Enter: title → description → first card; in a card, the next card's term,
+  // adding a card after the last one.
+  function handleEnter(key: FieldKey) {
+    if (key === "title") {
+      focusField("description");
+      return;
+    }
+    const index = key === "description" ? -1 : cards.findIndex((card) => key.startsWith(`${card.id}-`));
+    const next = cards[index + 1];
+    if (next) focusField(`${next.id}-term`);
+    else pendingFocus.current = `${addCard()}-term`;
+  }
+
+  // Web: Tab and Enter arrive here (Shift+Enter still types a new line).
+  function handleKeyPress(key: FieldKey, event: NativeSyntheticEvent<TextInputKeyPressEventData>) {
+    if (Platform.OS !== "web") return;
+    const e = event as WebKeyEvent;
+    const pressed = e.nativeEvent.key;
+    if (pressed === "Tab") {
+      if (moveFocus(key, e.shiftKey ? -1 : 1)) e.preventDefault();
+    } else if (pressed === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      handleEnter(key);
+    }
+  }
+
+  // Phones: the keyboard's "next" key (web handles Enter in handleKeyPress).
+  function handleSubmit(key: FieldKey) {
+    if (Platform.OS !== "web") handleEnter(key);
   }
   // A deck always keeps at least one card, so the last one can't be removed.
   function deleteCard(id: number) {
@@ -273,6 +357,11 @@ export default function CreateScreen() {
               ]}
             >
               <TextInput
+                ref={(input) => setInput("title", input)}
+                onKeyPress={(e) => handleKeyPress("title", e)}
+                onSubmitEditing={() => handleSubmit("title")}
+                returnKeyType="next"
+                submitBehavior="submit"
                 placeholder="Title"
                 placeholderTextColor="#6D717F" // text-secondary-dark-grey
                 value={deckTitle}
@@ -300,6 +389,11 @@ export default function CreateScreen() {
               ]}
             >
               <TextInput
+                ref={(input) => setInput("description", input)}
+                onKeyPress={(e) => handleKeyPress("description", e)}
+                onSubmitEditing={() => handleSubmit("description")}
+                returnKeyType="next"
+                submitBehavior="submit"
                 placeholder="Add a description..."
                 placeholderTextColor="#6D717F" // text-secondary-dark-grey
                 value={deckDescription}
@@ -387,6 +481,11 @@ export default function CreateScreen() {
             {/* Term line with its label (and error) under it */}
             <View style={styles.cardField}>
               <TextInput
+                ref={(input) => setInput(`${card.id}-term`, input)}
+                onKeyPress={(e) => handleKeyPress(`${card.id}-term`, e)}
+                onSubmitEditing={() => handleSubmit(`${card.id}-term`)}
+                returnKeyType="next"
+                submitBehavior="submit"
                 value={card.term}
                 style={styles.term}
                 onChangeText={(text) => changeCardText(card.id, "term", text)}
@@ -399,6 +498,11 @@ export default function CreateScreen() {
             {/* Definition line with its label (and error) under it */}
             <View style={styles.cardField}>
               <TextInput
+                ref={(input) => setInput(`${card.id}-answer`, input)}
+                onKeyPress={(e) => handleKeyPress(`${card.id}-answer`, e)}
+                onSubmitEditing={() => handleSubmit(`${card.id}-answer`)}
+                returnKeyType="next"
+                submitBehavior="submit"
                 value={card.answer}
                 style={styles.answer}
                 onChangeText={(text) => changeCardText(card.id, "answer", text)}
@@ -446,6 +550,7 @@ export default function CreateScreen() {
         onRequestClose={() => setPendingLeave(null)}
       >
         <View style={styles.leaveOverlay}>
+          <PopupBackdrop />
           <View style={styles.leaveBox} role="alertdialog" aria-modal>
             <View style={styles.leaveTextGroup}>
               <Text style={styles.leaveTitle}>Discard this deck?</Text>
@@ -623,10 +728,11 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   // One orange tag chip: text, then the X
+  // 24 tall: 4 + the 16 text line + 4 (grows instead of cutting text off)
   tagChip: {
     flexDirection: "row",
-    height: 24,
-    paddingVertical: 6,
+    minHeight: 24,
+    paddingVertical: 4,
     paddingHorizontal: 8,
     justifyContent: "center",
     alignItems: "center",
@@ -639,12 +745,12 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     alignItems: "center",
   },
-  // Tag text (no spec yet: white, small, to fit the 24 height)
+  // Tag text. A 16 line height leaves room for letters like "g" and "y" below the line.
   tagText: {
     color: WHITE,
     fontFamily: "Inter_500Medium",
     fontSize: 12,
-    lineHeight: 12,
+    lineHeight: 16,
   },
   // "Visible to" with its two choices underneath
   visibility: {
@@ -745,8 +851,8 @@ const styles = StyleSheet.create({
   },
   addCardButton: {
     flexDirection: "row",
-    height: 40,
-    paddingVertical: 12,
+    minHeight: 40,
+    paddingVertical: 10.5, // 12 minus the 1.5 border (React Native counts borders in the height)
     paddingHorizontal: 16,
     justifyContent: "center",
     alignItems: "center",
@@ -757,8 +863,8 @@ const styles = StyleSheet.create({
   },
   completeDeckButton: {
     flexDirection: "row",
-    height: 40,
-    paddingVertical: 12,
+    minHeight: 40,
+    paddingVertical: 10.5, // 12 minus the 1.5 border (React Native counts borders in the height)
     paddingHorizontal: 16,
     justifyContent: "center",
     alignItems: "center",
@@ -818,7 +924,6 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     alignItems: "center",
     padding: 24,
-    backgroundColor: "rgba(20, 17, 15, 0.48)",
   },
   leaveBox: {
     width: "100%", // same width as the page's content: the overlay has the page's 24px side padding
