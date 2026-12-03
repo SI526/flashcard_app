@@ -6,14 +6,15 @@ import { Pressable, ScrollView, StyleSheet, Text } from "react-native";
 
 export default function Welcome({}) {
     return (
-      <PageBackground>
+      // Figma: linear-gradient(0deg, #FFE1CB 0%, rgba(255, 225, 203, 0.00) 119.4%), #FFFAF6
+      <PageBackground variant="linear">
           <ScrollView contentContainerStyle={styles.container}>
-          <Text style={styles.appTitle}>Welcome{"\n"}to{"\n"}BrainHop</Text>
+          <Text style={styles.appTitle}>Welcome to{"\n"}BrainHop</Text>
           <Pressable style={styles.loginButton} onPress={() => router.push("/login")}>
-              <Text style={styles.loginText}>Log in</Text>
+              <Text style={styles.loginText}>Login</Text>
           </Pressable>
-          <Pressable style={styles.createAccountButton} onPress={() => router.push("/signup")}>
-              <Text style={styles.createAccountText}>Create an account</Text>
+          <Pressable style={styles.createAccountButton} onPress={() => router.push("/createusername")}>
+              <Text style={styles.createAccountText}>Create an Account</Text>
           </Pressable>
           </ScrollView>
       </PageBackground>
@@ -22,43 +23,56 @@ export default function Welcome({}) {
 
 const styles = StyleSheet.create({
   container: {
+    // Layout (width 393 / height 852 come from the screen)
     flexGrow: 1,
+    flexDirection: "column",
     justifyContent: "center",
-    padding: 24,
-    paddingBottom: 120,
+    alignItems: "center",
+    paddingVertical: 84, // every login / sign-up page: 84 top and bottom, 24 on the sides
+    paddingHorizontal: 24,
   },
   appTitle: {
+    marginBottom: 60, // space between the title and Login
     color: ORANGE,
-    fontSize: 44,
-    lineHeight: 54,
-    fontWeight: "500",
     textAlign: "center",
-    marginBottom: 180,
+    fontFamily: "Inter_600SemiBold",
+    fontSize: 48,
+    lineHeight: 58,
   },
   loginButton: {
+    height: 48,
+    paddingHorizontal: 20,
+    justifyContent: "center",
     alignItems: "center",
-    paddingVertical: 15,
-    borderRadius: 10,
+    alignSelf: "stretch", // full width, since the page centers its children
+    borderRadius: 12,
     backgroundColor: ORANGE,
-    boxShadow: "0 6px 16px rgba(201, 76, 0, 0.25)",
+    boxShadow: "0 8px 18px 0 rgba(204, 77, 0, 0.16)",
   },
   loginText: {
     color: WHITE,
-    fontSize: 15,
-    fontWeight: "700",
+    fontFamily: "Inter_600SemiBold",
+    fontSize: 16,
+    lineHeight: 20,
   },
   createAccountButton: {
+    height: 48,
+    paddingVertical: 14,
+    paddingHorizontal: 20,
+    justifyContent: "center",
     alignItems: "center",
-    paddingVertical: 15,
-    borderRadius: 10,
-    borderWidth: 1,
+    alignSelf: "stretch",
+    marginTop: 12,
+    borderRadius: 12,
+    borderWidth: 1.5,
     borderColor: ORANGE,
-    backgroundColor: WHITE,
-    marginTop: 10,
+    // no fill: the page background shows through
+    boxShadow: "0 8px 18px 0 rgba(204, 77, 0, 0.16)",
   },
   createAccountText: {
     color: ORANGE,
-    fontSize: 15,
-    fontWeight: "700",
+    fontFamily: "Inter_600SemiBold",
+    fontSize: 16,
+    lineHeight: 16, // fits in the space left inside the 48 height after the 14 padding
   }
 });

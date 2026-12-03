@@ -1,8 +1,10 @@
+import { BackIcon, MoreIcon } from "@/components/Icons";
 import PageBackground from "@/components/PageBackground";
 import StarButton from "@/components/StarButton";
 import StatusBadge from "@/components/StatusBadge";
-import { ORANGE, ORANGE_100, WHITE } from "@/constants/theme";
+import { ORANGE, ORANGE_100, TEXT_BLACK, WHITE } from "@/constants/theme";
 import { STAR_ERROR, useStarToggle } from "@/hooks/useStarToggle";
+import { getPreviewOrigin } from "@/lib/previewOrigin";
 import { useDecks } from "@/store/decks";
 import { router, useLocalSearchParams } from "expo-router";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
@@ -22,9 +24,37 @@ export default function Preview() {
   const study = (mode: "all" | "starred") =>
     router.push({ pathname: "/study", params: mode === "starred" ? { id, mode } : { id } });
 
+  // Back to wherever the deck was opened from: Community for your own public
+  // deck opened there, otherwise Library. (A plain "back" between tabs always
+  // lands on the first tab, Library, so Community is opened directly.)
+  const goBack = () => {
+    if (getPreviewOrigin() === "community") router.navigate("/community");
+    else if (router.canGoBack()) router.back();
+    else router.navigate("/library");
+  };
+
   return (
     <PageBackground>
       <ScrollView contentContainerStyle={ styles.container }>
+        {/* Back on the left, more options on the right */}
+        <View style={styles.topBar}>
+          <Pressable
+            role="button"
+            accessibilityLabel="Back"
+            onPress={goBack}
+            style={({ pressed }) => [styles.circleButton, pressed && styles.pressed]}
+          >
+            <BackIcon color={TEXT_BLACK} />
+          </Pressable>
+          {/* TODO: open the deck's options */}
+          <Pressable
+            role="button"
+            accessibilityLabel="More options"
+            style={({ pressed }) => [styles.circleButton, pressed && styles.pressed]}
+          >
+            <MoreIcon color={TEXT_BLACK} />
+          </Pressable>
+        </View>
         <View style={styles.header}>
           {/* Title and description on the left, status badge on the right */}
           <View style={styles.titleRow}>
@@ -95,17 +125,34 @@ const styles = StyleSheet.create({
   container: {
     flexGrow: 1, // not flex: 1, which would stop long decks from scrolling
     padding: 24,
-    paddingTop: 84, // no header on this tab, so keep the content below the status bar
+    paddingTop: 60, // Figma: 60 from the top of the screen to the back / more buttons
+  },
+  // Back and more-options buttons, at opposite ends
+  topBar: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginHorizontal: -3, // width: 351px, 3 wider on each side than the page's 345
+    marginBottom: 24, // space above the title
+  },
+  // 38px grey circle around each 30px icon
+  circleButton: {
+    width: 38,
+    height: 38,
+    padding: 4,
+    justifyContent: "center",
+    alignItems: "center",
+    flexShrink: 0,
+    borderRadius: 100,
+    backgroundColor: "rgba(158, 162, 174, 0.20)", // Grey-400 at 20%
   },
   // Wraps the title row and the Start Studying button
   header: {
-    // Layout
     alignItems: "flex-start",
     gap: 16,
   },
   // Title + description on the left, status badge on the right
   titleRow: {
-    // Layout
     flexDirection: "row",
     alignItems: "flex-start",
     alignSelf: "stretch",
@@ -113,33 +160,27 @@ const styles = StyleSheet.create({
   },
   // Wraps the title + description
   deckInfo: {
-    // Layout
     flex: 1, // takes the space left of the badge; long titles wrap
     flexDirection: "column",
     alignItems: "flex-start",
     gap: 12,
   },
   deckTitle: {
-    // Layout
     alignSelf: "stretch",
-    // Typography (Text Font/H4)
     color: "#000",
-    fontFamily: "Inter_600SemiBold", // font-family: Inter + font-weight: 600
+    fontFamily: "Inter_600SemiBold",
     fontSize: 28,
     lineHeight: 34,
   },
   deckDescription: {
-    // Layout
     alignSelf: "stretch",
-    // Typography (Text Font/B1. Body)
     color: "#000",
-    fontFamily: "Inter_400Regular", // font-family: Inter + font-weight: 400
+    fontFamily: "Inter_400Regular",
     fontSize: 16,
     lineHeight: 24,
   },
   // Wraps all the term cards
   cardList: {
-    // Layout
     width: "100%", // width: 345px → full width inside the page padding
     flexDirection: "column",
     // align-items: flex-start left out so the cards stay full width
@@ -147,13 +188,11 @@ const styles = StyleSheet.create({
     marginTop: 30, // gap between the description section and the cards
   },
   cards: {
-    // Layout
     alignSelf: "stretch",
     flexDirection: "column",
     alignItems: "flex-start",
     gap: 24, // between the term and definition
     padding: 20,
-    // Style
     borderRadius: 8,
     borderWidth: 1,
     borderColor: ORANGE_100,
@@ -167,42 +206,35 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   term: {
-    // Layout
     flex: 1, // let long terms wrap beside the star instead of getting cut off
     paddingTop: 6, // lines the first line up with the middle of the star
-    // Typography (Text Font/B2. Body)
     color: "#000",
-    fontFamily: "Inter_500Medium", // font-family: Inter + font-weight: 500
+    fontFamily: "Inter_500Medium",
     fontSize: 16,
     lineHeight: 24,
   },
   answer: {
-    // Layout
     alignSelf: "stretch",
-    // Typography (Text Font/C1. Caption)
     color: "#000",
-    fontFamily: "Inter_400Regular", // font-family: Inter + font-weight: 400
+    fontFamily: "Inter_400Regular",
     fontSize: 12,
     lineHeight: 16,
   },
   startStudyButton: {
-    // Layout
     alignSelf: "flex-start",
     flexShrink: 0,
     height: 40,
-    paddingVertical: 12, // padding: 12px 16px
+    paddingVertical: 12,
     paddingHorizontal: 16,
     justifyContent: "center",
     alignItems: "center",
-    // Style
     borderRadius: 12,
     backgroundColor: ORANGE,
   },
   startStudyText: {
-    // Typography (Button Font/Medium)
     color: WHITE,
     textAlign: "center",
-    fontFamily: "Inter_600SemiBold", // font-family: Inter + font-weight: 600
+    fontFamily: "Inter_600SemiBold",
     fontSize: 14,
     lineHeight: 16,
   },
@@ -253,23 +285,20 @@ const styles = StyleSheet.create({
     opacity: 0.4,
   },
   editText: {
-    // Typography (Button Font/Medium)
     color: WHITE,
     textAlign: "center",
-    fontFamily: "Inter_600SemiBold", // font-family: Inter + font-weight: 600
+    fontFamily: "Inter_600SemiBold",
     fontSize: 14,
     lineHeight: 16,
   },
   editButton: {
-    // Layout
     alignSelf: "center", // display: inline-flex → only as wide as its content, centered like the mockup
     height: 40,
-    paddingVertical: 12, // padding: 12px 16px
+    paddingVertical: 12,
     paddingHorizontal: 16,
     justifyContent: "center",
     alignItems: "center",
     marginTop: 15,
-    // Style
     borderRadius: 12,
     backgroundColor: ORANGE,
   },

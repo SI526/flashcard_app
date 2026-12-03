@@ -7,12 +7,20 @@ type CardEditorProps = {
   onChange: (definition: string) => void;
   onDelete: () => void;
   disabled?: boolean;
+  // False for a deck's last card: a deck always keeps at least one card.
+  canDelete?: boolean;
 };
 
 // Edit mode for a practice card: the definition becomes editable and a delete
 // button sits in the bottom-right corner. Save and Cancel live with the screen,
 // which owns the pending changes.
-export default function CardEditor({ definition, onChange, onDelete, disabled }: CardEditorProps) {
+export default function CardEditor({
+  definition,
+  onChange,
+  onDelete,
+  disabled,
+  canDelete = true,
+}: CardEditorProps) {
   return (
     <View style={styles.card}>
       <Text style={styles.banner}>You are in editing mode.</Text>
@@ -31,12 +39,13 @@ export default function CardEditor({ definition, onChange, onDelete, disabled }:
       <Pressable
         role="button"
         accessibilityLabel="Delete card"
+        accessibilityHint={canDelete ? undefined : "A deck needs at least one card."}
         onPress={onDelete}
-        disabled={disabled}
+        disabled={disabled || !canDelete}
         style={({ pressed }) => [
           styles.deleteButton,
           pressed && styles.deleteButtonPressed,
-          disabled && styles.disabled,
+          (disabled || !canDelete) && styles.disabled,
         ]}
       >
         <TrashIcon color="#C62828" size={18} />

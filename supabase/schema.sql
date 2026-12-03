@@ -36,6 +36,9 @@ alter table public.decks
   add column if not exists status text not null default 'not_started'
   check (status in ('not_started', 'in_progress', 'reviewed'));
 
+-- Subject or topic tags, e.g. {"Biology", "Midterm"} (empty if none), from Create New Deck.
+alter table public.decks add column if not exists tags text[] not null default '{}';
+
 -- One row per day a user studied (flipped at least one card), for the study streak.
 -- `day` is the calendar date in the account's saved time zone. The primary key
 -- (user_id, day) means a day can only be saved once, however much they study.
@@ -126,6 +129,161 @@ create policy "Users manage cards in their own decks"
         and decks.user_id = (select auth.uid())
     )
   );
+
+-- ─── Community: public decks and display names ───────────────────────────
+
+-- Public decks: hidden from everyone else until the owner makes them public.
+alter table public.decks add column if not exists is_public boolean not null default false;
+-- When it was made public (for "Recently Added").
+alter table public.decks add column if not exists published_at timestamptz;
+-- For a deck made with "Add to… → New deck": the Community set it was copied
+-- from, so the same set can't be added as a new deck twice. Becomes empty if
+-- that set is deleted.
+alter table public.decks add column if not exists copied_from uuid
+  references public.decks (id) on delete set null;
+
+-- Display names, so Community can show "Name of card owner".
+-- (Names in the login data are private, so other users can't read them.)
+create table if not exists public.profiles (
+  id   uuid primary key references auth.users (id) on delete cascade,
+  name text not null default ''
+);
+grant select, insert, update on public.profiles to authenticated;
+alter table public.profiles enable row level security;
+
+-- Any logged-in user can read names; you can only add or change your own.
+drop policy if exists "Logged-in users can read names" on public.profiles;
+create policy "Logged-in users can read names"
+  on public.profiles for select to authenticated using (true);
+drop policy if exists "Users manage their own profile" on public.profiles;
+create policy "Users manage their own profile"
+  on public.profiles for all to authenticated
+  using (id = (select auth.uid())) with check (id = (select auth.uid()));
+
+-- New sign-ups get a profile automatically, with the name and username they
+-- signed up with. If someone grabbed the username a moment earlier (or it's
+-- not allowed), the account is still made, just without a username; they can
+-- pick one on Profile & Settings. (The username column is added further down.)
+create or replace function public.handle_new_user()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  begin
+    insert into public.profiles (id, name, username)
+    values (
+      new.id,
+      coalesce(new.raw_user_meta_data ->> 'name', ''),
+      nullif(new.raw_user_meta_data ->> 'username', '')
+    );
+  exception when unique_violation or check_violation then
+    insert into public.profiles (id, name)
+    values (new.id, coalesce(new.raw_user_meta_data ->> 'name', ''));
+  end;
+  return new;
+end;
+$$;
+drop trigger if exists on_auth_user_created on auth.users;
+create trigger on_auth_user_created
+  after insert on auth.users
+  for each row execute function public.handle_new_user();
+
+-- One-time copy for people who already have accounts.
+insert into public.profiles (id, name)
+select id, coalesce(raw_user_meta_data ->> 'name', '') from auth.users
+on conflict (id) do nothing;
+
+-- Any logged-in user can READ public decks and their cards (not edit or delete).
+drop policy if exists "Logged-in users can read public decks" on public.decks;
+create policy "Logged-in users can read public decks"
+  on public.decks for select to authenticated using (is_public);
+drop policy if exists "Logged-in users can read cards in public decks" on public.cards;
+create policy "Logged-in users can read cards in public decks"
+  on public.cards for select to authenticated
+  using (exists (select 1 from public.decks
+                 where decks.id = cards.deck_id and decks.is_public));
+
+-- Username: the public name other users see on Community and the Leaderboard
+-- (falls back to the full name until one is chosen). 3–20 letters, numbers or
+-- underscores, and no two people can have the same one (ignoring upper/lower case).
+alter table public.profiles add column if not exists username text;
+alter table public.profiles drop constraint if exists profiles_username_format;
+alter table public.profiles add constraint profiles_username_format
+  check (username ~ '^[A-Za-z0-9_]{3,20}$');
+create unique index if not exists profiles_username_unique
+  on public.profiles (lower(username));
+
+-- "Is this username free?" for the Create your username page, which people see
+-- before they have an account (so logged-out visitors can call it too). It only
+-- answers true or false; it never shows anyone's profile.
+create or replace function public.username_available(wanted text)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select not exists (
+    select 1 from public.profiles where lower(username) = lower(wanted)
+  );
+$$;
+revoke execute on function public.username_available(text) from public;
+grant execute on function public.username_available(text) to anon, authenticated;
+
+-- ─── Leaderboard: study minutes ─────────────────────────────────────────
+
+-- Minutes spent studying, one row per user per day. `day` is the user's own
+-- calendar date. The app adds one minute at a time through add_study_minute().
+create table if not exists public.study_minutes (
+  user_id    uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  day        date not null,
+  minutes    integer not null default 0 check (minutes >= 0),
+  updated_at timestamptz not null default now(),
+  primary key (user_id, day)
+);
+-- Users can read their own rows; adding minutes only goes through the function
+-- below, and other users' totals only through weekly_leaderboard().
+grant select on public.study_minutes to authenticated;
+alter table public.study_minutes enable row level security;
+drop policy if exists "Users read their own study minutes" on public.study_minutes;
+create policy "Users read their own study minutes"
+  on public.study_minutes for select to authenticated
+  using (user_id = (select auth.uid()));
+
+-- Adds one minute to today for the logged-in user. It ignores calls less than
+-- 50 seconds apart and stops at 24 hours a day, so minutes can't be faked by
+-- calling it over and over. The day must be within a day of the server's date
+-- (time zones differ).
+create or replace function public.add_study_minute(study_day date)
+returns void language plpgsql security definer set search_path = '' as $$
+begin
+  if auth.uid() is null then
+    raise exception 'Not logged in';
+  end if;
+  if study_day not between current_date - 1 and current_date + 1 then
+    raise exception 'Invalid study day';
+  end if;
+  insert into public.study_minutes (user_id, day, minutes)
+  values (auth.uid(), study_day, 1)
+  on conflict (user_id, day) do update
+    set minutes = least(public.study_minutes.minutes + 1, 1440),
+        updated_at = now()
+    where public.study_minutes.updated_at < now() - interval '50 seconds';
+end;
+$$;
+revoke execute on function public.add_study_minute(date) from public, anon;
+grant execute on function public.add_study_minute(date) to authenticated;
+
+-- Everyone's total minutes for the week starting on `week_start` (a Monday),
+-- most minutes first. Only people with at least 1 minute are listed. Returns
+-- names (the username, or the full name if they haven't picked one) and totals
+-- only, never the daily rows.
+create or replace function public.weekly_leaderboard(week_start date)
+returns table (user_id uuid, name text, minutes integer)
+language sql stable security definer set search_path = '' as $$
+  select m.user_id, coalesce(p.username, p.name, ''), sum(m.minutes)::integer
+  from public.study_minutes m
+  left join public.profiles p on p.id = m.user_id
+  where m.day between week_start and week_start + 6
+  group by m.user_id, p.username, p.name
+  having sum(m.minutes) > 0
+  order by 3 desc, 2;
+$$;
+revoke execute on function public.weekly_leaderboard(date) from public, anon;
+grant execute on function public.weekly_leaderboard(date) to authenticated;
 
 -- Tell Supabase's API to pick up the new tables right away
 -- (otherwise the app can say "Could not find the table").

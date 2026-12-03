@@ -1,5 +1,5 @@
 import { supabase } from "@/lib/supabase";
-import { isAuthRetryableFetchError, type Session } from "@supabase/supabase-js";
+import { isAuthApiError, isAuthRetryableFetchError, type Session } from "@supabase/supabase-js";
 import {
   createContext,
   ReactNode,
@@ -21,11 +21,36 @@ type AuthStore = {
   breakReminders: BreakReminders | null; // the saved break reminder settings (null = reminders off)
   saveBreakReminders: (settings: BreakReminders | null) => Promise<string | null>;
   logIn: (email: string, password: string) => Promise<string | null>;
-  signUp: (name: string, email: string, password: string) => Promise<string | null>;
+  signUp: (
+    name: string,
+    email: string,
+    password: string,
+    username: string,
+  ) => Promise<string | null>;
   logOut: () => Promise<void>;
   resetPassword: (email: string) => Promise<string | null>;
   updateName: (name: string) => Promise<string | null>;
+  username: string; // the public name other users see ("" until one is picked)
+  updateUsername: (username: string) => Promise<string | null>;
 };
+
+// Usernames: 3–20 letters, numbers or underscores (Supabase checks this too).
+export const USERNAME_PATTERN = /^[A-Za-z0-9_]{3,20}$/;
+export const USERNAME_RULES_MESSAGE = "Use 3–20 letters, numbers or underscores.";
+export const USERNAME_TAKEN_MESSAGE = "That username is taken. Please try another.";
+
+// Asks Supabase whether a username is free (works before logging in).
+// Returns null if it's free, or a message to show if not.
+export async function checkUsername(username: string) {
+  if (!USERNAME_PATTERN.test(username)) return USERNAME_RULES_MESSAGE;
+  try {
+    const { data, error } = await supabase.rpc("username_available", { wanted: username });
+    if (error) return "We couldn’t check that username. Please try again.";
+    return data ? null : USERNAME_TAKEN_MESSAGE;
+  } catch {
+    return "We couldn’t check that username. Please try again.";
+  }
+}
 
 // Break reminder settings, in minutes (each 5 to 60).
 export type BreakReminders = { intervalMinutes: number; breakMinutes: number };
@@ -51,7 +76,26 @@ const LOGIN_FAILED_MESSAGE = "We couldn’t log you in. Please try again.";
 // Shown when saving a new name fails.
 const UPDATE_NAME_FAILED_MESSAGE = "We couldn’t save your name. Please try again.";
 
+// Shown when saving a new username fails, or someone already has it.
+const UPDATE_USERNAME_FAILED_MESSAGE = "We couldn’t save your username. Please try again.";
+
 const AuthContext = createContext<AuthStore | null>(null);
+
+// A saved login can outlive its account: if the account was deleted in Supabase
+// (Authentication → Users), the app would stay "logged in" but every save would
+// fail. This asks Supabase about the account once at startup and, if it's gone,
+// logs out on this device, which sends the user to the login page.
+// Only those two answers log out; being offline or a slow connection never does.
+function checkAccountStillExists() {
+  supabase.auth.getUser().then(({ error }) => {
+    if (
+      isAuthApiError(error) &&
+      (error.code === "user_not_found" || error.code === "session_not_found")
+    ) {
+      supabase.auth.signOut({ scope: "local" });
+    }
+  });
+}
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   // Hooks like useState must live inside the component.
@@ -63,6 +107,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     supabase.auth.getSession().then(({ data }) => {
       setSession(data.session);
       setIsLoading(false);
+      if (data.session) checkAccountStillExists();
     });
 
     // 2. Update `session` whenever the user logs in or out, so screens never set it themselves.
@@ -86,6 +131,29 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const breakReminders: BreakReminders | null =
     session?.user.user_metadata.break_reminders ?? null;
 
+  // The username lives in `profiles` (so other users can see it), not on the
+  // login account, so it's loaded separately whenever someone logs in. It's kept
+  // with whose it is, so a logged-out (or different) user never sees it.
+  const [loadedUsername, setLoadedUsername] = useState<{ userId: string; username: string } | null>(
+    null,
+  );
+  const username = loadedUsername?.userId === userId ? loadedUsername.username : "";
+  useEffect(() => {
+    if (userId === null) return;
+    let cancelled = false;
+    supabase
+      .from("profiles")
+      .select("username")
+      .eq("id", userId)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (!cancelled) setLoadedUsername({ userId, username: data?.username ?? "" });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [userId]);
+
   async function logIn(email: string, password: string) {
     let error;
     try {
@@ -108,16 +176,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return null;
   }
 
-  // Email confirmation is on, so this does NOT log the user in yet:
-  // they have to click the link in the confirmation email first.
-  async function signUp(name: string, email: string, password: string) {
+  // Email confirmation is off in Supabase, so a successful sign-up logs the user
+  // in right away (onAuthStateChange picks up the new session).
+  async function signUp(name: string, email: string, password: string, username: string) {
     let data, error;
     try {
       // `options.data` saves the name on the account, so every screen can read it later.
+      // The username rides along too; Supabase copies both into `profiles`
+      // (see handle_new_user in schema.sql).
       ({ data, error } = await supabase.auth.signUp({
         email,
         password,
-        options: { data: { name } },
+        options: { data: { name, username } },
       }));
     } catch {
       // Something unexpected broke before Supabase could answer.
@@ -164,13 +234,51 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // Saves a new name on the account (the same place sign-up put it). Supabase then
   // sends the updated user to onAuthStateChange, so `name` updates on every screen.
+  // Also saves it to your row in `profiles` (other users can't read it there).
+  // A plain update, not an upsert: an upsert has to be able to read the name
+  // column, which the privacy rule in schema.sql blocks. Every account gets a
+  // profile row at sign-up; if one is somehow missing, it's added instead.
   async function updateName(name: string) {
     try {
       const { error } = await supabase.auth.updateUser({ data: { name } });
-      return error ? UPDATE_NAME_FAILED_MESSAGE : null;
+      if (error) return UPDATE_NAME_FAILED_MESSAGE;
+      if (userId !== null) {
+        const { error: profileError, count } = await supabase
+          .from("profiles")
+          .update({ name }, { count: "exact" })
+          .eq("id", userId);
+        if (profileError) return UPDATE_NAME_FAILED_MESSAGE;
+        if (count === 0) {
+          const { error: insertError } = await supabase
+            .from("profiles")
+            .insert({ id: userId, name });
+          if (insertError) return UPDATE_NAME_FAILED_MESSAGE;
+        }
+      }
+      return null;
     } catch {
       // Something unexpected broke before Supabase could answer (e.g. no connection).
       return UPDATE_NAME_FAILED_MESSAGE;
+    }
+  }
+
+  // Saves a new username to `profiles`. Returns a message if it's taken or saving fails.
+  async function updateUsername(newUsername: string) {
+    if (userId === null) return UPDATE_USERNAME_FAILED_MESSAGE;
+    try {
+      const { error } = await supabase
+        .from("profiles")
+        .upsert({ id: userId, username: newUsername });
+      if (error) {
+        if (error.code === "23505") return USERNAME_TAKEN_MESSAGE; // unique: someone has it
+        if (error.code === "23514") return USERNAME_RULES_MESSAGE; // check: wrong format
+        return UPDATE_USERNAME_FAILED_MESSAGE;
+      }
+      setLoadedUsername({ userId, username: newUsername });
+      return null;
+    } catch {
+      // Something unexpected broke before Supabase could answer (e.g. no connection).
+      return UPDATE_USERNAME_FAILED_MESSAGE;
     }
   }
 
@@ -190,6 +298,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         logOut,
         resetPassword,
         updateName,
+        username,
+        updateUsername,
       }}
     >
       {children}

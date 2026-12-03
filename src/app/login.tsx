@@ -1,6 +1,6 @@
 import PageBackground from "@/components/PageBackground";
 import { EyeIcon, EyeOffIcon, LockIcon } from "@/components/Icons";
-import { ERROR_RED, ORANGE, TEXT_BLACK, TEXT_GREY, WHITE } from "@/constants/theme";
+import { ERROR_RED, ORANGE, ORANGE_100, TEXT_BLACK, TEXT_GREY, WHITE } from "@/constants/theme";
 import { useAuth } from "@/store/auth";
 import { router } from "expo-router";
 import { useState } from "react";
@@ -23,6 +23,8 @@ export default function Login({}) {
   const [emailError, setEmailError] = useState("");
   const [passwordError, setPasswordError] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  // The box being typed in gets the orange "editing" border.
+  const [focused, setFocused] = useState<"email" | "password" | null>(null);
   const auth = useAuth();
 
   // Checked on every keystroke. No error while the field is still empty.
@@ -81,7 +83,7 @@ export default function Login({}) {
         <Text style={styles.label}>Email address</Text>
         <TextInput
           placeholder="you@example.com"
-          placeholderTextColor="#A0A4AB"
+          placeholderTextColor="#6D717F"
           value={email}
           onChangeText={(text) => {
             setEmail(text);
@@ -90,7 +92,9 @@ export default function Login({}) {
           keyboardType="email-address"
           autoCapitalize="none"
           autoComplete="email"
-          style={styles.input}
+          onFocus={() => setFocused("email")}
+          onBlur={() => setFocused(null)}
+          style={[styles.input, focused === "email" && styles.inputFocused]}
         />
         <Text style={styles.errorText}>
           {emailError !== "" ? emailError : emailFormatError}
@@ -100,7 +104,7 @@ export default function Login({}) {
         <View style={styles.passwordRow}>
           <TextInput
             placeholder="Enter your password"
-            placeholderTextColor="#A0A4AB"
+            placeholderTextColor="#6D717F"
             value={password}
             onChangeText={(text) => {
               setPassword(text);
@@ -109,7 +113,13 @@ export default function Login({}) {
             secureTextEntry={!showPassword}
             autoCapitalize="none"
             autoComplete="current-password"
-            style={[styles.input, styles.passwordInput]}
+            onFocus={() => setFocused("password")}
+            onBlur={() => setFocused(null)}
+            style={[
+              styles.input,
+              styles.passwordInput,
+              focused === "password" && styles.inputFocused,
+            ]}
           />
           <Pressable
             accessibilityLabel={showPassword ? "Hide password" : "Show password"}
@@ -146,7 +156,7 @@ export default function Login({}) {
 
         <View style={styles.footer}>
           <Text style={styles.footerText}>New to BrainHop? </Text>
-          <Pressable onPress={() => router.replace("/signup")}>
+          <Pressable onPress={() => router.replace("/createusername")}>
             <Text style={styles.footerLink}>Create an account</Text>
           </Pressable>
         </View>
@@ -158,12 +168,10 @@ export default function Login({}) {
 const styles = StyleSheet.create({
   container: {
     flexGrow: 1,
-    paddingHorizontal: 32,
-    paddingTop: 84,
-    paddingBottom: 24,
+    paddingVertical: 84, // every login / sign-up page: 84 top and bottom, 24 on the sides
+    paddingHorizontal: 24,
   },
   eyebrow: {
-    // Typography
     color: ORANGE,
     fontFamily: "Inter_500Medium",
     fontSize: 12,
@@ -171,58 +179,59 @@ const styles = StyleSheet.create({
     textTransform: "uppercase",
   },
   appTitle: {
-    // Layout
     alignSelf: "stretch",
     marginTop: 12,
-    // Typography
     color: "#262422",
     fontFamily: "Inter_600SemiBold",
     fontSize: 28,
     lineHeight: 34,
   },
   subtitle: {
-    // Layout
     alignSelf: "stretch",
     maxWidth: 312, // wraps at about the end of the title
     marginTop: 12,
     marginBottom: 32,
-    // Typography
     color: "#777570",
     fontFamily: "Inter_500Medium",
     fontSize: 14,
     lineHeight: 20,
   },
   label: {
-    // Layout
     marginBottom: 8,
-    // Typography
     color: TEXT_BLACK,
     fontFamily: "Inter_500Medium",
     fontSize: 16,
     lineHeight: 24,
   },
   input: {
-    // Layout
-    padding: 12,
+    // Layout: padding 12 → height = 24 (line) + 12 + 12 + 1.5 + 1.5 (border)
+    height: 51,
+    paddingHorizontal: 12,
+    paddingVertical: 0, // the height centers the text (top/bottom padding on a TextInput pushes it off-center on iOS)
     alignSelf: "stretch",
-    // Style
     borderRadius: 12,
     borderWidth: 1.5,
-    borderColor: "#E5E7EA",
-    backgroundColor: "#F9FAFB",
-    // Typography
-    color: "#1F1F1F",
-    fontSize: 15,
+    borderColor: ORANGE_100,
+    backgroundColor: WHITE,
+    // Typography (Text Font/B1. Body): typed text black, placeholder grey (placeholderTextColor)
+    color: TEXT_BLACK,
+    fontFamily: "Inter_400Regular",
+    fontSize: 16,
+  },
+  // While typing: orange border, white fill (same padding, radius and width)
+  inputFocused: {
+    borderColor: ORANGE,
+    backgroundColor: WHITE,
   },
   passwordRow: {
     justifyContent: "center",
   },
   passwordInput: {
-    paddingRight: 48,
+    paddingRight: 48, // 12 padding + 24 eye + 12 gap
   },
   eyeButton: {
     position: "absolute",
-    right: 14,
+    right: 8, // + its 4 padding = the box's 12 padding
     padding: 4,
   },
   passwordFooter: {
@@ -257,7 +266,6 @@ const styles = StyleSheet.create({
     fontWeight: "700",
   },
   buttonDisabled: {
-    // Style
     opacity: 0.5, // faded while fields are invalid or logging in
   },
   secureNote: {

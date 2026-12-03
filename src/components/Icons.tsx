@@ -1,5 +1,5 @@
 import type { ColorValue } from "react-native";
-import Svg, { Path } from "react-native-svg";
+import Svg, { Circle, Defs, Path, RadialGradient, Stop } from "react-native-svg";
 
 // All app icons, drawn from the designers' Figma SVGs so they look the same on
 // iOS, Android, and web. Pass `color` from where the icon is used (the tab bar
@@ -29,12 +29,99 @@ export function HomeIcon({ color, size = 24 }: IconProps) {
   );
 }
 
+// Arrow down into a tray, on Create New Deck's "Import Study Deck" button.
+export function DownloadIcon({ color, size = 20 }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 20 20" fill="none">
+      <Path
+        d="M10 11.5V2.5M5.83333 6.6665L10 11.5L14.1667 6.6665M17.5 12.4998V15.8332C17.5 16.2752 17.3244 16.6991 17.0118 17.0117C16.6993 17.3242 16.2754 17.4998 15.8333 17.4998H4.16667C3.72464 17.4998 3.30072 17.3242 2.98816 17.0117C2.67559 16.6991 2.5 16.2752 2.5 15.8332V12.4998"
+        stroke={color}
+        {...stroke}
+      />
+    </Svg>
+  );
+}
+
+// Filled page with lines, before the imported file's name on Create New Deck (14 × 18).
+export function DocumentIcon({ color }: { color: ColorValue }) {
+  return (
+    <Svg width={14} height={18} viewBox="0 0 14 18" fill="none">
+      <Path
+        d="M8.16667 4.78125V0H0.875C0.390104 0 0 0.376172 0 0.84375V17.1562C0 17.6238 0.390104 18 0.875 18H13.125C13.6099 18 14 17.6238 14 17.1562V5.625H9.04167C8.56042 5.625 8.16667 5.24531 8.16667 4.78125ZM10.5 13.0781C10.5 13.3102 10.3031 13.5 10.0625 13.5H3.9375C3.69687 13.5 3.5 13.3102 3.5 13.0781V12.7969C3.5 12.5648 3.69687 12.375 3.9375 12.375H10.0625C10.3031 12.375 10.5 12.5648 10.5 12.7969V13.0781ZM10.5 10.8281C10.5 11.0602 10.3031 11.25 10.0625 11.25H3.9375C3.69687 11.25 3.5 11.0602 3.5 10.8281V10.5469C3.5 10.3148 3.69687 10.125 3.9375 10.125H10.0625C10.3031 10.125 10.5 10.3148 10.5 10.5469V10.8281ZM10.5 8.29688V8.57812C10.5 8.81016 10.3031 9 10.0625 9H3.9375C3.69687 9 3.5 8.81016 3.5 8.57812V8.29688C3.5 8.06484 3.69687 7.875 3.9375 7.875H10.0625C10.3031 7.875 10.5 8.06484 10.5 8.29688ZM14 4.28555V4.5H9.33333V0H9.55573C9.78906 0 10.0115 0.0878906 10.1755 0.246094L13.7448 3.69141C13.9089 3.84961 14 4.06406 14 4.28555Z"
+        fill={color}
+      />
+    </Svg>
+  );
+}
+
+// Arrow up out of a tray, on the Import Study Deck sheet's "Upload File" button.
+export function UploadIcon({ color, size = 20 }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 20 20" fill="none">
+      <Path
+        d="M10 2.5V12.5M5.83333 6.66667L10 2.5L14.1667 6.66667M17.5 12.5V15.8333C17.5 16.2754 17.3244 16.6993 17.0118 17.0118C16.6993 17.3244 16.2754 17.5 15.8333 17.5H4.16667C3.72464 17.5 3.30072 17.3244 2.98816 17.0118C2.67559 16.6993 2.5 16.2754 2.5 15.8333V12.5"
+        stroke={color}
+        {...stroke}
+      />
+    </Svg>
+  );
+}
+
 export function PlusIcon({ color, size = 24 }: IconProps) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
       <Path d="M8 12H12M12 12H16M12 12V8M12 12V16" stroke={color} {...stroke} />
       <Path
         d="M22 12C22 17.5228 17.5228 22 12 22C6.47715 22 2 17.5228 2 12C2 6.47715 6.47715 2 12 2C17.5228 2 22 6.47715 22 12Z"
+        stroke={color}
+        {...stroke}
+      />
+    </Svg>
+  );
+}
+
+// Book, for the Library tab.
+export function LibraryIcon({ color, size = 24 }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path
+        d="M5 19.5V5C5 3.89543 5.89543 3 7 3H18.4C18.7314 3 19 3.26863 19 3.6V21"
+        stroke={color}
+        {...stroke}
+      />
+      <Path d="M9 7L15 7" stroke={color} {...stroke} />
+      <Path d="M6.5 15L19 15" stroke={color} {...stroke} />
+      <Path d="M6.5 18L19 18" stroke={color} {...stroke} />
+      <Path d="M6.5 21L19 21" stroke={color} {...stroke} />
+      <Path d="M6.5 18C5.5 18 5 17.3284 5 16.5C5 15.6716 5.5 15 6.5 15" stroke={color} {...stroke} />
+      <Path d="M6.5 21C5.5 21 5 20.3284 5 19.5C5 18.6716 5.5 18 6.5 18" stroke={color} {...stroke} />
+    </Svg>
+  );
+}
+
+// Three people, for the Community tab.
+export function CommunityIcon({ color, size = 24 }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path
+        d="M7 18V17C7 14.2386 9.23858 12 12 12C14.7614 12 17 14.2386 17 17V18"
+        stroke={color}
+        {...stroke}
+      />
+      <Path d="M1 18V17C1 15.3431 2.34315 14 4 14" stroke={color} {...stroke} />
+      <Path d="M23 18V17C23 15.3431 21.6569 14 20 14" stroke={color} {...stroke} />
+      <Path
+        d="M15 9C15 10.6569 13.6569 12 12 12C10.3431 12 9 10.6569 9 9C9 7.34315 10.3431 6 12 6C13.6569 6 15 7.34315 15 9Z"
+        stroke={color}
+        {...stroke}
+      />
+      <Path
+        d="M6 12C6 13.1046 5.10457 14 4 14C2.89543 14 2 13.1046 2 12C2 10.8954 2.89543 10 4 10C5.10457 10 6 10.8954 6 12Z"
+        stroke={color}
+        {...stroke}
+      />
+      <Path
+        d="M22 12C22 13.1046 21.1046 14 20 14C18.8954 14 18 13.1046 18 12C18 10.8954 18.8954 10 20 10C21.1046 10 22 10.8954 22 12Z"
         stroke={color}
         {...stroke}
       />
@@ -68,6 +155,21 @@ export function AddIcon({ color, size = 24 }: IconProps) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
       <Path d="M6 12H12M12 12H18M12 12V6M12 12V18" stroke={color} {...stroke} />
+    </Svg>
+  );
+}
+
+// Magnifying glass, for search boxes. (Drawn to match the mockup; swap in the
+// Figma SVG when it's available.)
+export function SearchIcon({ color, size = 24 }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path
+        d="M11 19C15.4183 19 19 15.4183 19 11C19 6.58172 15.4183 3 11 3C6.58172 3 3 6.58172 3 11C3 15.4183 6.58172 19 11 19Z"
+        stroke={color}
+        {...stroke}
+      />
+      <Path d="M21 21L16.65 16.65" stroke={color} {...stroke} />
     </Svg>
   );
 }
@@ -185,6 +287,97 @@ export function StreakCheckIcon({ color, size = 14 }: IconProps) {
   );
 }
 
+// The two ribbon tails behind the first-place medal on the Leaderboard.
+// 26.917 × 15.583 in the design.
+export function MedalRibbonIcon() {
+  return (
+    <Svg width={26.917} height={15.583} viewBox="0 0 27 16" fill="none">
+      <Path
+        d="M4.25 2.83333L0 14.1667L7.08333 11.3333L11.3333 15.5833L14.1667 2.83333M14.1667 2.83333L17 14.1667L21.25 9.91667L26.9167 11.3333L21.25 0"
+        fill="#D57B2B"
+      />
+    </Svg>
+  );
+}
+
+// Soft grey dot on the "0 Active Hoppers" pill (dark in the middle, fading at the edge).
+export function GreyDotIcon({ size = 18 }: { size?: number }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 18 18" fill="none">
+      <Defs>
+        <RadialGradient id="greyDot" cx={9} cy={9} r={7.5} gradientUnits="userSpaceOnUse">
+          <Stop offset={0.716346} stopColor="#000000" stopOpacity={0.4} />
+          <Stop offset={1} stopColor="#000000" stopOpacity={0.02} />
+        </RadialGradient>
+      </Defs>
+      <Path
+        d="M9 16.5C13.1421 16.5 16.5 13.1421 16.5 9C16.5 4.85786 13.1421 1.5 9 1.5C4.85786 1.5 1.5 4.85786 1.5 9C1.5 13.1421 4.85786 16.5 9 16.5Z"
+        fill="url(#greyDot)"
+      />
+    </Svg>
+  );
+}
+
+// Check in a circle, on the green "Added to Library" toast.
+export function CheckCircleIcon({ color, size = 24 }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path d="M7 12.5L10 15.5L17 8.5" stroke={color} {...stroke} />
+      <Path
+        d="M22 12C22 17.5228 17.5228 22 12 22C6.47715 22 2 17.5228 2 12C2 6.47715 6.47715 2 12 2C17.5228 2 22 6.47715 22 12Z"
+        stroke={color}
+        {...stroke}
+      />
+    </Svg>
+  );
+}
+
+// Round choice button (Create New Deck's "Visible to"): a ring, with a filled
+// 12px dot in the middle when it's the chosen option.
+export function RadioIcon({ color, selected, size = 24 }: IconProps & { selected: boolean }) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path
+        d="M12 0.75C18.2132 0.75 23.25 5.7868 23.25 12C23.25 18.2132 18.2132 23.25 12 23.25C5.7868 23.25 0.75 18.2132 0.75 12C0.75 5.7868 5.7868 0.75 12 0.75Z"
+        stroke={color}
+        strokeWidth={1.5}
+      />
+      {selected && <Circle cx={12} cy={12} r={6} fill={color} />}
+    </Svg>
+  );
+}
+
+// X on a tag chip (Create New Deck), to remove the tag.
+export function CloseIcon({ color, size = 16 }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 16 16" fill="none">
+      <Path
+        d="M4.50547 11.4951L8.00056 8M8.00056 8L11.4957 4.50491M8.00056 8L4.50547 4.50491M8.00056 8L11.4957 11.4951"
+        stroke={color}
+        {...stroke}
+      />
+    </Svg>
+  );
+}
+
+// Small flame inside a studied day's circle on the streak card (Weekly activity).
+export function StreakFlameIcon({ color, size = 14 }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 14 14" fill="none">
+      <Path
+        d="M7.00033 12.25C5.71166 12.25 4.66699 11.9086 4.66699 10.5C4.66699 8.64366 5.54199 7 6.41699 5.25C6.12533 6.41667 6.41699 10.5 8.45866 7.875C9.91699 10.7917 9.19289 12.25 7.00033 12.25Z"
+        stroke={color}
+        {...stroke}
+      />
+      <Path
+        d="M11.6663 7.65625C11.6663 10.5557 9.94519 12.25 6.99967 12.25C4.05416 12.25 2.33301 10.5557 2.33301 7.65625C2.33301 4.75675 6.99967 1.75 6.99967 1.75C6.99967 1.75 11.6663 4.75675 11.6663 7.65625Z"
+        stroke={color}
+        {...stroke}
+      />
+    </Svg>
+  );
+}
+
 // Flame for the study streak card.
 export function FlameIcon({ color, size = 24 }: IconProps) {
   return (
@@ -251,6 +444,32 @@ export function BackIcon({ color, size = 30 }: IconProps) {
   return (
     <Svg width={size} height={size} viewBox="0 0 30 30" fill="none">
       <Path d="M18.75 7.5L11.25 15L18.75 22.5" stroke={color} {...stroke} />
+    </Svg>
+  );
+}
+
+// Three dots ("more options") at the top right of the deck preview.
+export function MoreIcon({ color, size = 30 }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 30 30" fill="none">
+      <Path
+        d="M22.5 15.625C22.8452 15.625 23.125 15.3452 23.125 15C23.125 14.6548 22.8452 14.375 22.5 14.375C22.1548 14.375 21.875 14.6548 21.875 15C21.875 15.3452 22.1548 15.625 22.5 15.625Z"
+        fill={color}
+        stroke={color}
+        {...stroke}
+      />
+      <Path
+        d="M15 15.625C15.3452 15.625 15.625 15.3452 15.625 15C15.625 14.6548 15.3452 14.375 15 14.375C14.6548 14.375 14.375 14.6548 14.375 15C14.375 15.3452 14.6548 15.625 15 15.625Z"
+        fill={color}
+        stroke={color}
+        {...stroke}
+      />
+      <Path
+        d="M7.5 15.625C7.84518 15.625 8.125 15.3452 8.125 15C8.125 14.6548 7.84518 14.375 7.5 14.375C7.15482 14.375 6.875 14.6548 6.875 15C6.875 15.3452 7.15482 15.625 7.5 15.625Z"
+        fill={color}
+        stroke={color}
+        {...stroke}
+      />
     </Svg>
   );
 }

@@ -14,6 +14,10 @@ export type Deck = {
   userId: string;
   title: string;
   description: string;
+  tags: string[]; // subject or topic tags, e.g. ["Biology"]; empty if none
+  isPublic: boolean; // "Visible to": true = Everyone (shows on Community), false = Just me
+  createdAt: string; // ISO date, shown as month and year ("Nov 2026") on the deck card
+  copiedFrom: string | null; // the Community set this deck was copied from, if any
   status: DeckStatus;
   cards: Card[];
 };
@@ -24,11 +28,19 @@ type NewCard = { term: string; answer: string };
 type DeckStore = {
   decks: Deck[];
   isLoading: boolean; // true while the user's decks are loading from Supabase
-  addDeck: (title: string, description: string, cards: NewCard[]) => Promise<string>;
+  addDeck: (
+    title: string,
+    description: string,
+    cards: NewCard[],
+    tags?: string[],
+    isPublic?: boolean,
+    copiedFrom?: string | null,
+  ) => Promise<string>;
   getDeck: (id: string) => Deck | undefined;
   updateDeck: (deckId: string, changes: { title: string; description: string }) => Promise<void>;
   updateStatus: (deckId: string, status: DeckStatus) => Promise<void>;
   addCard: (deckId: string, card: NewCard) => Promise<string>;
+  addCards: (deckId: string, cards: NewCard[]) => Promise<void>;
   updateCard: (
     deckId: string,
     cardId: string,
@@ -52,12 +64,15 @@ export function DeckProvider({ children }: { children: ReactNode }) {
   const myDecks = decks.filter((deck) => deck.userId === userId);
 
   // Load the logged-in user's decks (with their cards) whenever the user changes.
+  // Only decks where user_id is them: other people's public decks are readable too
+  // now (for Community), and they don't belong in this user's Library.
   useEffect(() => {
     if (userId === null) return;
 
     supabase
       .from("decks")
-      .select("id, user_id, title, description, status, cards(id, term, answer, starred, position)")
+      .select("id, user_id, title, description, tags, is_public, status, created_at, copied_from, cards(id, term, answer, starred, position)")
+      .eq("user_id", userId)
       .order("created_at")
       .order("position", { referencedTable: "cards" })
       .then(({ data, error }) => {
@@ -70,6 +85,10 @@ export function DeckProvider({ children }: { children: ReactNode }) {
               userId: row.user_id,
               title: row.title,
               description: row.description,
+              tags: row.tags ?? [],
+              isPublic: row.is_public ?? false,
+              createdAt: row.created_at,
+              copiedFrom: row.copied_from ?? null,
               status: row.status,
               cards: row.cards.map((card) => ({
                 id: card.id,
@@ -85,12 +104,29 @@ export function DeckProvider({ children }: { children: ReactNode }) {
   }, [userId]);
 
   // Saves a new deck and its cards, then returns the new deck's id.
+  // `tags` and `isPublic` are optional (Create New Deck's tags and "Visible to");
+  // decks are private unless made public. A public deck also gets `published_at`,
+  // which Community's "Recently Added" sorts by.
   // Throws an Error (with Supabase's message) if saving fails.
-  async function addDeck(title: string, description: string, cards: NewCard[]) {
+  async function addDeck(
+    title: string,
+    description: string,
+    cards: NewCard[],
+    tags: string[] = [],
+    isPublic = false,
+    copiedFrom: string | null = null, // the Community set, for "Add to… → New deck"
+  ) {
     // 1. Save the deck. The database fills in its id and user_id.
     const { data: deck, error: deckError } = await supabase
       .from("decks")
-      .insert({ title, description })
+      .insert({
+        title,
+        description,
+        tags,
+        is_public: isPublic,
+        published_at: isPublic ? new Date().toISOString() : null,
+        copied_from: copiedFrom,
+      })
       .select("id, user_id")
       .single();
     if (deckError) throw new Error(deckError.message);
@@ -121,6 +157,10 @@ export function DeckProvider({ children }: { children: ReactNode }) {
         userId: deck.user_id,
         title,
         description,
+        tags,
+        isPublic,
+        createdAt: new Date().toISOString(), // just made (the database's time is a moment later)
+        copiedFrom,
         status: "not_started", // the database's default for a new deck
         cards: savedCards,
       },
@@ -190,6 +230,36 @@ export function DeckProvider({ children }: { children: ReactNode }) {
     return savedCard.id;
   }
 
+  // Adds several cards to the end of a deck in one save (e.g. a Community set
+  // added to an existing deck). Throws an Error if saving fails.
+  async function addCards(deckId: string, newCards: NewCard[]) {
+    if (newCards.length === 0) return;
+    const { data: lastCard, error: lastCardError } = await supabase
+      .from("cards")
+      .select("position")
+      .eq("deck_id", deckId)
+      .order("position", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (lastCardError) throw new Error(lastCardError.message);
+    const start = lastCard ? lastCard.position + 1 : 0;
+
+    const { data: savedCards, error } = await supabase
+      .from("cards")
+      .insert(
+        newCards.map((card, index) => ({
+          deck_id: deckId,
+          term: card.term,
+          answer: card.answer,
+          position: start + index,
+        })),
+      )
+      .select("id, term, answer, starred");
+    if (error) throw new Error(error.message);
+
+    changeCards(deckId, (cards) => [...cards, ...savedCards]);
+  }
+
   // Saves the change in Supabase first, then updates the screen.
   // Throws an Error if saving fails, so Study can show "We couldn't save your changes."
   async function updateCard(deckId: string, cardId: string, changes: Partial<Omit<Card, "id">>) {
@@ -233,6 +303,7 @@ export function DeckProvider({ children }: { children: ReactNode }) {
         updateDeck,
         updateStatus,
         addCard,
+        addCards,
         updateCard,
         deleteCard,
         setStarred,

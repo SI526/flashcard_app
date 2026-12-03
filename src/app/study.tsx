@@ -1,19 +1,21 @@
 import BreakRemindersDialog from "@/components/BreakRemindersDialog";
 import BreakTimeDialog from "@/components/BreakTimeDialog";
 import CardEditor from "@/components/CardEditor";
-import { ORANGE, TEXT_BLACK, TEXT_GREY, WHITE } from "@/constants/theme";
 import Flashcard from "@/components/Flashcard";
 import { ChevronRightIcon, GearIcon } from "@/components/Icons";
 import PageBackground from "@/components/PageBackground";
+import { ORANGE, TEXT_BLACK, TEXT_GREY, WHITE } from "@/constants/theme";
 import { useBreakReminders } from "@/hooks/useBreakReminders";
+import { useCommunityDeck } from "@/hooks/useCommunityDecks";
+import { useStudyTimer } from "@/hooks/useStudyTimer";
 import { STAR_ERROR, useStarToggle } from "@/hooks/useStarToggle";
 import { useAuth } from "@/store/auth";
-import { type Card, useDecks } from "@/store/decks";
+import { type Card, type Deck, useDecks } from "@/store/decks";
 import { type SavedSession, useSessions } from "@/store/sessions";
 import { useStreaks } from "@/store/streaks";
 import { router, useLocalSearchParams } from "expo-router";
 import { SymbolView, type SymbolViewProps } from "expo-symbols";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import {
   AccessibilityInfo,
   ActivityIndicator,
@@ -37,16 +39,22 @@ import Animated, {
   withSpring,
   withTiming,
 } from "react-native-reanimated";
-import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
+import {
+  SafeAreaView,
+  useSafeAreaInsets,
+} from "react-native-safe-area-context";
 import { scheduleOnRN } from "react-native-worklets";
 
 // The session tracks cards by id and reads their content from the saved deck,
 // so edits made while studying show up everywhere, even after an Undo.
 // What Undo restores: the remaining card ids in order, which side was showing,
 // and which cards are marked "Still learning".
-type Snapshot = { remaining: string[]; showingTerm: boolean; learning: string[] };
+type Snapshot = {
+  remaining: string[];
+  showingTerm: boolean;
+  learning: string[];
+};
 type Session = Snapshot & { history: Snapshot[] };
-
 
 // Colors for "Still learning" and "Know", from the Sprint 3 mockup.
 const LEARNING_COLOR = "#832523";
@@ -66,7 +74,12 @@ function choose(
   learning: string[] = session.learning,
 ): Session {
   const { history, ...snapshot } = session;
-  return { remaining, showingTerm: true, learning, history: [...history, snapshot] };
+  return {
+    remaining,
+    showingTerm: true,
+    learning,
+    history: [...history, snapshot],
+  };
 }
 
 // "X": randomly reinsert the current card into the remaining cards, but never
@@ -79,7 +92,9 @@ function practiceAgain(session: Session): Session {
   return choose(
     session,
     [...rest.slice(0, index), current, ...rest.slice(index)],
-    session.learning.includes(current) ? session.learning : [...session.learning, current],
+    session.learning.includes(current)
+      ? session.learning
+      : [...session.learning, current],
   );
 }
 
@@ -87,7 +102,11 @@ function practiceAgain(session: Session): Session {
 // It no longer counts as "Still learning".
 function markKnown(session: Session): Session {
   const [current, ...rest] = session.remaining;
-  return choose(session, rest, session.learning.filter((id) => id !== current));
+  return choose(
+    session,
+    rest,
+    session.learning.filter((id) => id !== current),
+  );
 }
 
 // "Shuffle cards": put the remaining cards in a random order for this session
@@ -117,17 +136,28 @@ function removeCard(session: Session, cardId: string): Session {
     remaining: snapshot.remaining.filter((id) => id !== cardId),
     learning: snapshot.learning.filter((id) => id !== cardId),
   });
-  return { ...without(session), showingTerm: true, history: session.history.map(without) };
+  return {
+    ...without(session),
+    showingTerm: true,
+    history: session.history.map(without),
+  };
 }
 
 // The card order to start with. With a saved session: its remaining cards in their
 // saved order (minus any deleted since), then any cards added to the deck since.
 // Cards that were studied stay done, so progress picks up where it was.
 // Without one: every card, in deck order.
-function resumeOrder(cardIds: string[], saved: SavedSession | undefined): string[] {
+function resumeOrder(
+  cardIds: string[],
+  saved: SavedSession | undefined,
+): string[] {
   if (!saved) return cardIds;
-  const stillInDeck = saved.remaining.filter((cardId) => cardIds.includes(cardId));
-  const addedSince = cardIds.filter((cardId) => !saved.cardIds.includes(cardId));
+  const stillInDeck = saved.remaining.filter((cardId) =>
+    cardIds.includes(cardId),
+  );
+  const addedSince = cardIds.filter(
+    (cardId) => !saved.cardIds.includes(cardId),
+  );
   return [...stillInDeck, ...addedSince];
 }
 
@@ -143,7 +173,11 @@ type Action = "learning" | "known" | "shuffle" | "undo";
 
 // Short text shown above the card after an action. It's also the only
 // feedback when the device asks for reduced motion.
-type Feedback = { id: number; text: string; tone: "neutral" | "learning" | "known" };
+type Feedback = {
+  id: number;
+  text: string;
+  tone: "neutral" | "learning" | "known";
+};
 
 const FEEDBACK_TEXT = {
   learning: "Still learning",
@@ -176,6 +210,8 @@ const SHUFFLE_EASING = Easing.bezier(0.22, 0.61, 0.36, 1);
 // Waits for the decks and saved sessions to finish loading (only takes a moment right
 // after logging in), so a saved session is never missed and then saved over.
 export default function StudyScreen() {
+  // `community` is "1" for "Study this set" on someone else's public deck.
+  const { community } = useLocalSearchParams<{ community?: string }>();
   const { isLoading: decksLoading } = useDecks();
   const { isLoading: sessionsLoading } = useSessions();
   if (decksLoading || sessionsLoading) {
@@ -187,11 +223,66 @@ export default function StudyScreen() {
       </PageBackground>
     );
   }
+  if (community === "1") return <CommunityStudy />;
   return <StudySession />;
 }
 
-// The study session itself.
-function StudySession() {
+// "Study this set" from someone else's public deck: loads it from Community and
+// studies it read-only (no stars, editing, saved progress or status, and it isn't
+// added to the user's library).
+function CommunityStudy() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const { deck: publicDeck, isLoading } = useCommunityDeck(id);
+
+  // In the same shape as the user's own decks, so the session works the same way.
+  const deck = useMemo<Deck | undefined>(
+    () =>
+      publicDeck
+        ? {
+            id: publicDeck.id,
+            userId: publicDeck.ownerId,
+            title: publicDeck.title,
+            description: publicDeck.description,
+            tags: [],
+            isPublic: true,
+            createdAt: publicDeck.createdAt,
+            copiedFrom: null,
+            status: "not_started",
+            cards: publicDeck.cards.map((card) => ({ ...card, starred: false })),
+          }
+        : undefined,
+    [publicDeck],
+  );
+
+  if (isLoading) {
+    return (
+      <PageBackground>
+        <View style={styles.loading}>
+          <ActivityIndicator color={ORANGE} />
+        </View>
+      </PageBackground>
+    );
+  }
+  // Deleted or made private since it was opened.
+  if (!deck) {
+    return (
+      <PageBackground>
+        <View style={styles.loading}>
+          <Text style={styles.doneText}>This flashcard set is no longer available.</Text>
+          <TextButton
+            label="Back to Community Library"
+            onPress={() => router.navigate("/community")}
+          />
+        </View>
+      </PageBackground>
+    );
+  }
+  return <StudySession communityDeck={deck} />;
+}
+
+// The study session itself. `communityDeck` is set for "Study this set" on
+// someone else's deck; otherwise it's one of the user's own decks.
+function StudySession({ communityDeck }: { communityDeck?: Deck }) {
   // `lastCardId` is only set when coming from the Complete page's "Back to last question",
   // and `restarted` when coming from its "Start a new session".
   // `mode` is "starred" for "Study starred": only the starred cards.
@@ -203,7 +294,9 @@ function StudySession() {
   }>();
   const starredOnly = mode === "starred";
   const { getDeck, updateCard, deleteCard, updateStatus } = useDecks();
-  const deck = getDeck(id);
+  const deck = communityDeck ?? getDeck(id);
+  // Someone else's deck: nothing about it can be changed or saved.
+  const readOnly = communityDeck !== undefined;
   const insets = useSafeAreaInsets();
   // Figma: 50 from the top of the screen. On phones with a taller status bar, it
   // moves down just enough to stay clear of the clock and battery.
@@ -214,7 +307,8 @@ function StudySession() {
   // Only a full-deck session saves its place and changes the deck's status.
   // "Back to last question" is a one-card replay of a finished deck, and a
   // starred session is a side session, so neither one touches the full-deck progress.
-  const tracksProgress = !lastCardId && !starredOnly;
+  // Someone else's deck (readOnly) never saves progress either.
+  const tracksProgress = !lastCardId && !starredOnly && !readOnly;
   // Follows the device setting. When on, actions happen instantly and only the
   // text feedback confirms them.
   const reduceMotion = useReducedMotion();
@@ -228,8 +322,10 @@ function StudySession() {
   );
   const [session, setSession] = useState(() => {
     // Back to last question: only that card is left, so the others stay done.
-    if (lastCardId && sessionCardIds.includes(lastCardId)) return startSession([lastCardId]);
-    if (starredOnly) return startSession(sessionCardIds);
+    if (lastCardId && sessionCardIds.includes(lastCardId))
+      return startSession([lastCardId]);
+    // Starred sessions and someone else's deck always start from the first card.
+    if (starredOnly || readOnly) return startSession(sessionCardIds);
     // Pick up where they left off, if this deck has a saved session.
     return startSession(resumeOrder(sessionCardIds, getSavedSession(id)));
   });
@@ -265,7 +361,14 @@ function StudySession() {
         cardIds: deck.cards.map((card) => card.id),
       });
     }
-  }, [deck, tracksProgress, session.remaining, saveSession, clearSession, updateStatus]);
+  }, [
+    deck,
+    tracksProgress,
+    session.remaining,
+    saveSession,
+    clearSession,
+    updateStatus,
+  ]);
   // The unsaved definition while the current card is in editing mode.
   const [draft, setDraft] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -277,6 +380,9 @@ function StudySession() {
   const { isOnBreak, breakSecondsLeft, endBreak } = useBreakReminders(
     showingSettings || confirmingDelete,
   );
+  // Leaderboard minutes: paused during popups and breaks, and after 2 minutes
+  // without touching a card.
+  const markActivity = useStudyTimer(showingSettings || confirmingDelete || isOnBreak);
 
   // The ref blocks a second tap in the same frame; the state re-renders the card.
   const busy = useRef(false);
@@ -313,7 +419,8 @@ function StudySession() {
   // web ones read the role="status" pill instead.
   useEffect(() => {
     if (!feedback) return;
-    if (Platform.OS !== "web") AccessibilityInfo.announceForAccessibility(feedback.text);
+    if (Platform.OS !== "web")
+      AccessibilityInfo.announceForAccessibility(feedback.text);
     const timeout = setTimeout(() => setFeedback(null), FEEDBACK_MS);
     return () => clearTimeout(timeout);
   }, [feedback]);
@@ -321,6 +428,7 @@ function StudySession() {
   const begin = (next: Action) => {
     if (busy.current) return false;
     busy.current = true;
+    markActivity(); // X / check / swipe / shuffle / undo keep the study timer going
     setAction(next);
     showFeedback(next);
     return true;
@@ -378,6 +486,7 @@ function StudySession() {
   const handleFlip = (showingTerm: boolean) => {
     setSession((s) => ({ ...s, showingTerm }));
     markInProgress();
+    markActivity();
     // Any flip makes today a study day for the streak (only saved once a day).
     recordStudyDay();
     // Only the first reveal of each card's definition counts.
@@ -395,8 +504,10 @@ function StudySession() {
 
   // Finish: closes the study screen and goes to Your Library (the place is saved,
   // so Start Studying picks up from here later).
+  // Someone else's deck goes back to its Community preview instead.
   const finishStudying = () => {
-    router.dismissTo("/library");
+    if (readOnly) router.back();
+    else router.dismissTo("/library");
   };
 
   // Only leave for the Complete page once, even if both reasons below happen together.
@@ -404,16 +515,21 @@ function StudySession() {
   const complete = (params: Record<string, string>) => {
     if (completed.current) return;
     completed.current = true;
-    router.replace({ pathname: "/complete", params });
+    // Someone else's deck isn't in the user's decks, so Complete is told it's a
+    // community deck and how many cards it has.
+    const extra = readOnly ? { community: "1", total: String(sessionCardIds.length) } : {};
+    router.replace({ pathname: "/complete", params: { ...params, ...extra } });
   };
 
   // Every card is known: go to the completed page, keeping the same deck id.
   // Also send the card answered last, so "Back to last question" can reopen it.
-  const answeredLastId = session.history[session.history.length - 1]?.remaining[0];
+  const answeredLastId =
+    session.history[session.history.length - 1]?.remaining[0];
   useEffect(() => {
     if (total > 0 && !current) {
       if (starredOnly) complete({ id, mode: "starred" });
-      else complete(answeredLastId ? { id, lastCardId: answeredLastId } : { id });
+      else
+        complete(answeredLastId ? { id, lastCardId: answeredLastId } : { id });
     }
   }, [total, current, id, answeredLastId, starredOnly]);
 
@@ -423,7 +539,10 @@ function StudySession() {
   const allRevealed = total > 0 && viewed >= total;
   useEffect(() => {
     if (!starredOnly || !allRevealed) return;
-    const timeout = setTimeout(() => complete({ id, mode: "starred" }), STARRED_DONE_DELAY_MS);
+    const timeout = setTimeout(
+      () => complete({ id, mode: "starred" }),
+      STARRED_DONE_DELAY_MS,
+    );
     return () => clearTimeout(timeout);
   }, [starredOnly, allRevealed, id]);
 
@@ -456,14 +575,17 @@ function StudySession() {
   // On failure the card stays in the deck and the draft stays open.
   const confirmDelete = async () => {
     setConfirmingDelete(false);
-    if (!deck || !current) return;
+    // A deck always keeps at least one card (the button is disabled too).
+    if (!deck || !current || deck.cards.length <= 1) return;
     const cardId = current.id;
     setSaving(true);
     setSaveFailed(false);
     try {
       await deleteCard(deck.id, cardId);
       setSession((s) => removeCard(s, cardId));
-      setSessionCardIds((ids) => ids.filter((sessionId) => sessionId !== cardId));
+      setSessionCardIds((ids) =>
+        ids.filter((sessionId) => sessionId !== cardId),
+      );
       setRevealed((ids) => ids.filter((revealedId) => revealedId !== cardId));
       setDraft(null);
     } catch {
@@ -478,17 +600,25 @@ function StudySession() {
   if (total === 0) {
     return (
       <PageBackground>
-        <SafeAreaView edges={["bottom", "left", "right"]} style={[styles.screen, screenTop]}>
+        <SafeAreaView
+          edges={["bottom", "left", "right"]}
+          style={[styles.screen, screenTop]}
+        >
           <View style={styles.body}>
             <View style={styles.doneCard}>
               <Text style={styles.doneText}>
-                {starredOnly ? "You don’t have any starred terms yet" : "This deck is empty"}
+                {starredOnly
+                  ? "You don’t have any starred terms yet"
+                  : "This deck is empty"}
               </Text>
             </View>
             {starredOnly ? (
               <TextButton label="Back to deck" onPress={exit} />
             ) : (
-              <TextButton label="Back to library" onPress={() => router.replace("/library")} />
+              <TextButton
+                label="Back to library"
+                onPress={() => router.replace("/library")}
+              />
             )}
           </View>
         </SafeAreaView>
@@ -500,7 +630,10 @@ function StudySession() {
 
   return (
     <PageBackground>
-      <SafeAreaView edges={["bottom", "left", "right"]} style={[styles.screen, screenTop]}>
+      <SafeAreaView
+        edges={["bottom", "left", "right"]}
+        style={[styles.screen, screenTop]}
+      >
         <View style={styles.header}>
           <Text role="heading" numberOfLines={1} style={styles.deckTitle}>
             {deck.title}
@@ -535,7 +668,11 @@ function StudySession() {
           <View style={styles.summary}>
             <ProgressBar viewed={viewed} total={total} />
             <View style={styles.counters}>
-              <Counter label="Still learning" count={learningCount} tone="learning" />
+              <Counter
+                label="Still learning"
+                count={learningCount}
+                tone="learning"
+              />
               <Counter label="Know" count={knownCount} tone="known" />
             </View>
           </View>
@@ -547,6 +684,8 @@ function StudySession() {
                 onChange={setDraft}
                 onDelete={() => setConfirmingDelete(true)}
                 disabled={saving}
+                // A deck always keeps at least one card
+                canDelete={deck.cards.length > 1}
               />
               {definitionMissing && (
                 <Text role="alert" style={styles.errorText}>
@@ -559,7 +698,11 @@ function StudySession() {
                 </Text>
               )}
               <View style={styles.editButtons}>
-                <TextButton label="Cancel" onPress={cancelEditing} disabled={saving} />
+                <TextButton
+                  label="Cancel"
+                  onPress={cancelEditing}
+                  disabled={saving}
+                />
                 <TextButton
                   label="Save"
                   primary
@@ -570,8 +713,12 @@ function StudySession() {
             </View>
           ) : current ? (
             <View style={styles.stage}>
-              {action === "shuffle" && <ShuffleGhost progress={shuffleProgress} layer="base" />}
-              {action === "shuffle" && <ShuffleGhost progress={shuffleProgress} layer="behind" />}
+              {action === "shuffle" && (
+                <ShuffleGhost progress={shuffleProgress} layer="base" />
+              )}
+              {action === "shuffle" && (
+                <ShuffleGhost progress={shuffleProgress} layer="behind" />
+              )}
               <ShufflingCard progress={shuffleProgress}>
                 {/* Remount on every choice, undo or deletion, so the card resets its
                     position and appears with the side recorded in the session. */}
@@ -583,18 +730,27 @@ function StudySession() {
                   leaving={reduceMotion ? 0 : leaving}
                   enterFromLeft={action === "undo" && !reduceMotion}
                   onFlip={handleFlip}
-                  onEdit={startEditing}
-                  onSwipe={(direction) => sort(direction > 0 ? "known" : "learning")}
-                  onLeft={(direction) => commitSort(direction > 0 ? "known" : "learning")}
+                  // No editing or starring someone else's deck
+                  onEdit={readOnly ? undefined : startEditing}
+                  onSwipe={(direction) =>
+                    sort(direction > 0 ? "known" : "learning")
+                  }
+                  onLeft={(direction) =>
+                    commitSort(direction > 0 ? "known" : "learning")
+                  }
                   onEntered={finish}
-                  onToggleStar={() => toggleStar(current)}
+                  onToggleStar={readOnly ? undefined : () => toggleStar(current)}
                 />
               </ShufflingCard>
-              {action === "shuffle" && <ShuffleGhost progress={shuffleProgress} layer="front" />}
+              {action === "shuffle" && (
+                <ShuffleGhost progress={shuffleProgress} layer="front" />
+              )}
             </View>
           ) : (
             <View style={styles.doneCard}>
-              <Text style={styles.doneText}>You’ve reviewed all your cards!</Text>
+              <Text style={styles.doneText}>
+                You’ve reviewed all your cards!
+              </Text>
             </View>
           )}
 
@@ -617,7 +773,11 @@ function StudySession() {
               />
               <IconButton
                 label="Undo"
-                icon={{ ios: "arrow.uturn.backward", android: "undo", web: "undo" }}
+                icon={{
+                  ios: "arrow.uturn.backward",
+                  android: "undo",
+                  web: "undo",
+                }}
                 onPress={handleUndo}
                 disabled={session.history.length === 0 || editing}
               />
@@ -646,9 +806,16 @@ function StudySession() {
           onConfirm={confirmDelete}
         />
 
-        <SettingsMenu visible={showingSettings} onClose={() => setShowingSettings(false)} />
+        <SettingsMenu
+          visible={showingSettings}
+          onClose={() => setShowingSettings(false)}
+        />
 
-        <BreakTimeDialog visible={isOnBreak} secondsLeft={breakSecondsLeft} onDismiss={endBreak} />
+        <BreakTimeDialog
+          visible={isOnBreak}
+          secondsLeft={breakSecondsLeft}
+          onDismiss={endBreak}
+        />
       </SafeAreaView>
     </PageBackground>
   );
@@ -700,7 +867,11 @@ function Counter({
   );
   const text = <Text style={[styles.counterText, { color }]}>{label}</Text>;
   return (
-    <View style={styles.counter} accessible accessibilityLabel={`${label}: ${count}`}>
+    <View
+      style={styles.counter}
+      accessible
+      accessibilityLabel={`${label}: ${count}`}
+    >
       {tone === "learning" ? (
         <>
           {box}
@@ -721,7 +892,9 @@ function FeedbackPill({ feedback }: { feedback: Feedback }) {
   const shown = useSharedValue(0);
 
   useEffect(() => {
-    shown.set(withTiming(1, { duration: 180, easing: Easing.out(Easing.ease) }));
+    shown.set(
+      withTiming(1, { duration: 180, easing: Easing.out(Easing.ease) }),
+    );
   }, [shown]);
 
   const style = useAnimatedStyle(() => ({
@@ -779,7 +952,9 @@ function ShufflingCard({
       ],
     };
   });
-  return <Animated.View style={[styles.stageFill, style]}>{children}</Animated.View>;
+  return (
+    <Animated.View style={[styles.stageFill, style]}>{children}</Animated.View>
+  );
 }
 
 function ShuffleGhost({
@@ -811,7 +986,9 @@ function ShuffleGhost({
       ],
     };
   });
-  return <Animated.View pointerEvents="none" style={[styles.ghostCard, style]} />;
+  return (
+    <Animated.View pointerEvents="none" style={[styles.ghostCard, style]} />
+  );
 }
 
 // How far (px) the card must be dragged to count as a swipe, unless flicked.
@@ -828,11 +1005,12 @@ type SwipeableCardProps = {
   // Read on mount only: slide in from the left (Undo), then call onEntered.
   enterFromLeft: boolean;
   onFlip: (showingTerm: boolean) => void;
-  onEdit: () => void;
+  // Left out for someone else's deck, which hides the edit and star buttons.
+  onEdit?: () => void;
   onSwipe: (direction: -1 | 1) => void;
   onLeft: (direction: -1 | 1) => void;
   onEntered: () => void;
-  onToggleStar: () => void;
+  onToggleStar?: () => void;
 };
 
 // Drag the card left for "Still learning" or right for "Know"; the buttons do
@@ -872,9 +1050,13 @@ function SwipeableCard({
     const direction = leaving;
     opacity.set(withTiming(0, { duration: SORT_MS, easing: SORT_EASING }));
     translateX.set(
-      withTiming(direction * 1.15 * width, { duration: SORT_MS, easing: SORT_EASING }, () => {
-        scheduleOnRN(onLeft, direction);
-      }),
+      withTiming(
+        direction * 1.15 * width,
+        { duration: SORT_MS, easing: SORT_EASING },
+        () => {
+          scheduleOnRN(onLeft, direction);
+        },
+      ),
     );
     // Only when asked to leave.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -936,15 +1118,31 @@ type DeleteConfirmationProps = {
 };
 
 // A modal rather than Alert.alert, which does nothing on web.
-function DeleteConfirmation({ visible, onCancel, onConfirm }: DeleteConfirmationProps) {
+function DeleteConfirmation({
+  visible,
+  onCancel,
+  onConfirm,
+}: DeleteConfirmationProps) {
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onCancel}>
+    <Modal
+      visible={visible}
+      transparent
+      animationType="fade"
+      onRequestClose={onCancel}
+    >
       <View style={styles.backdrop}>
         <View style={styles.dialog} role="alertdialog" aria-modal>
-          <Text style={styles.dialogTitle}>Delete this card from your deck?</Text>
+          <Text style={styles.dialogTitle}>
+            Delete this card from your deck?
+          </Text>
           <Text style={styles.dialogText}>This can’t be undone.</Text>
           <TextButton label="Cancel" primary onPress={onCancel} wide />
-          <TextButton label="Delete card" onPress={onConfirm} wide destructive />
+          <TextButton
+            label="Delete card"
+            onPress={onConfirm}
+            wide
+            destructive
+          />
         </View>
       </View>
     </Modal>
@@ -971,16 +1169,33 @@ function SettingsMenu({ visible, onClose }: SettingsMenuProps) {
   };
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={close}>
+    <Modal
+      visible={visible}
+      transparent
+      animationType="fade"
+      onRequestClose={close}
+    >
       {/* The dark area around the box: tapping it closes the popup */}
-      <Pressable style={styles.settingsOverlay} onPress={close} accessibilityLabel="Close settings">
+      <Pressable
+        style={styles.settingsOverlay}
+        onPress={close}
+        accessibilityLabel="Close settings"
+      >
         {/* A plain Pressable here stops taps inside the box from closing it */}
         {page === "menu" ? (
           <Pressable style={styles.settingsBox} role="dialog" aria-modal>
-            <Pressable style={styles.settingsRow} onPress={() => setPage("breakReminders")}>
+            <Pressable
+              style={styles.settingsRow}
+              onPress={() => setPage("breakReminders")}
+            >
               <Text style={styles.settingsRowText}>Break reminders</Text>
               {/* On when reminders are saved on the account, Off otherwise */}
-              <Text style={[styles.settingsRowStatus, breakReminders === null && styles.settingsRowStatusOff]}>
+              <Text
+                style={[
+                  styles.settingsRowStatus,
+                  breakReminders === null && styles.settingsRowStatusOff,
+                ]}
+              >
                 {breakReminders !== null ? "On" : "Off"}
               </Text>
               <ChevronRightIcon color={TEXT_GREY} />
@@ -1006,7 +1221,13 @@ type IconButtonProps = {
   variant?: "outline" | "learning" | "known";
 };
 
-function IconButton({ label, icon, onPress, disabled, variant = "outline" }: IconButtonProps) {
+function IconButton({
+  label,
+  icon,
+  onPress,
+  disabled,
+  variant = "outline",
+}: IconButtonProps) {
   const filled = variant !== "outline";
   return (
     <Pressable
@@ -1018,11 +1239,16 @@ function IconButton({ label, icon, onPress, disabled, variant = "outline" }: Ico
         styles.iconButton,
         variant === "learning" && styles.iconButtonLearning,
         variant === "known" && styles.iconButtonKnown,
-        pressed && (filled ? styles.iconButtonFilledPressed : styles.iconButtonPressed),
+        pressed &&
+          (filled ? styles.iconButtonFilledPressed : styles.iconButtonPressed),
         disabled && styles.disabled,
       ]}
     >
-      <SymbolView name={icon} size={22} tintColor={filled ? "#FFFFFF" : ORANGE} />
+      <SymbolView
+        name={icon}
+        size={22}
+        tintColor={filled ? "#FFFFFF" : ORANGE}
+      />
     </Pressable>
   );
 }
@@ -1036,7 +1262,14 @@ type TextButtonProps = {
   wide?: boolean;
 };
 
-function TextButton({ label, onPress, disabled, primary, destructive, wide }: TextButtonProps) {
+function TextButton({
+  label,
+  onPress,
+  disabled,
+  primary,
+  destructive,
+  wide,
+}: TextButtonProps) {
   return (
     <Pressable
       role="button"
@@ -1090,18 +1323,16 @@ const styles = StyleSheet.create({
   headerButtons: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 12, // between settings and Finish (estimated until the spec arrives)
+    gap: 12, // between settings and Finish
   },
   settingsButton: {
-    // Layout
     height: 40,
     padding: 8,
     justifyContent: "center",
     alignItems: "center",
-    // Style
     borderRadius: 12,
     borderWidth: 1.5,
-    borderColor: ORANGE, // Primary-500
+    borderColor: ORANGE,
   },
   settingsOverlay: {
     flex: 1,
@@ -1127,7 +1358,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     borderRadius: 8,
     borderWidth: 1.5,
-    borderColor: "#E5E7EA", // Grey-200
+    borderColor: "#E5E7EA",
     backgroundColor: WHITE,
   },
   settingsRowText: {
@@ -1158,19 +1389,16 @@ const styles = StyleSheet.create({
   },
   // Same size and color as the Complete page's Exit button.
   finishButton: {
-    // Layout
     width: 85,
     height: 40,
     paddingVertical: 12,
     paddingHorizontal: 16,
     justifyContent: "center",
     alignItems: "center",
-    // Style
     borderRadius: 12,
     backgroundColor: ORANGE,
   },
   finishText: {
-    // Typography
     color: "#FFFFFF",
     textAlign: "center",
     fontFamily: "Inter_600SemiBold",

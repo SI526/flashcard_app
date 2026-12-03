@@ -1,7 +1,7 @@
-import { BackIcon, CameraIcon, ChevronRightIcon, PencilIcon } from "@/components/Icons";
+import { BackIcon, ChevronRightIcon, PencilIcon } from "@/components/Icons";
 import PageBackground from "@/components/PageBackground";
-import { ERROR_RED, ORANGE, TEXT_BLACK, TEXT_GREY, WHITE } from "@/constants/theme";
-import { useAuth } from "@/store/auth";
+import { ERROR_RED, ORANGE, ORANGE_100, TEXT_BLACK, TEXT_GREY, WHITE } from "@/constants/theme";
+import { USERNAME_PATTERN, USERNAME_RULES_MESSAGE, useAuth } from "@/store/auth";
 import { router } from "expo-router";
 import { useRef, useState } from "react";
 import {
@@ -15,11 +15,11 @@ import {
   View,
 } from "react-native";
 
-// Profile & Settings: edit name and email, profile photo, and preferences.
-// The name can be edited and saved; the email is shown but can't be changed.
+// Profile & Settings: edit username, name and email, profile photo, and preferences.
+// The username and name can be edited and saved; the email is shown but can't be changed.
 // The photo and the preference rows aren't wired up yet.
 export default function EditProfile() {
-  const { logOut, name, email, updateName } = useAuth();
+  const { logOut, name, email, updateName, username, updateUsername } = useAuth();
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   // Start with the saved name, so the user edits what's already there.
   // (The email can't be changed, so it's only shown.)
@@ -30,30 +30,63 @@ export default function EditProfile() {
   const [saveError, setSaveError] = useState("");
   // Lets the pencil button put the cursor in the name box.
   const nameInputRef = useRef<TextInput>(null);
-  const initial = name.charAt(0).toUpperCase();
-  const trimmedName = nameInput.trim();
-  // The name differs from what's saved.
-  const hasChanges = trimmedName !== name;
-  // Save changes appears once the user taps into the name box, and stays while
-  // there are unsaved edits (so it doesn't vanish when the keyboard closes).
-  const showSaveButton = isEditingName || hasChanges || isSaving;
-  // Only saves a real, changed name (and not twice at once).
-  const canSave = hasChanges && trimmedName !== "" && !isSaving;
 
-  // Saves the new name to the account. On failure the edit stays so they can try again.
-  // Returns whether it saved, so the "Save changes?" popup knows if it can leave.
+  // Username: same idea as the name. The saved one loads a moment after the
+  // page opens, so the box picks it up when it arrives.
+  // null until they type, so the box shows the saved username once it arrives.
+  const [usernameDraft, setUsernameInput] = useState<string | null>(null);
+  const usernameInput = usernameDraft ?? username;
+  const [isEditingUsername, setIsEditingUsername] = useState(false);
+  const [usernameError, setUsernameError] = useState("");
+  const usernameInputRef = useRef<TextInput>(null);
+  const trimmedUsername = usernameInput.trim();
+  const usernameChanged = trimmedUsername !== username;
+  const usernameValid = USERNAME_PATTERN.test(trimmedUsername);
+
+  // The big name under the photo: the username, or the full name until one is picked.
+  const displayName = username || name;
+  const initial = displayName.charAt(0).toUpperCase();
+  const trimmedName = nameInput.trim();
+  const nameChanged = trimmedName !== name;
+  // The name or username differs from what's saved.
+  const hasChanges = nameChanged || usernameChanged;
+  // Save changes appears once the user taps into either box, and stays while
+  // there are unsaved edits (so it doesn't vanish when the keyboard closes).
+  const showSaveButton = isEditingName || isEditingUsername || hasChanges || isSaving;
+  // Only saves a real name and a valid username (and not twice at once).
+  const canSave =
+    hasChanges && trimmedName !== "" && (!usernameChanged || usernameValid) && !isSaving;
+
+  // Saves whichever of the name and username changed. On failure the edit stays
+  // so they can try again. Returns whether it saved, so the "Save changes?"
+  // popup knows if it can leave.
   async function handleSave() {
     if (!canSave) return false;
     setIsSaving(true);
     setSaveError("");
-    const message = await updateName(trimmedName);
-    setIsSaving(false);
-    if (message !== null) {
-      setSaveError(message);
-      return false;
+    setUsernameError("");
+    if (nameChanged) {
+      const message = await updateName(trimmedName);
+      if (message !== null) {
+        setSaveError(message);
+        setIsSaving(false);
+        return false;
+      }
+      setNameInput(trimmedName); // drop any extra spaces they typed
     }
-    setNameInput(trimmedName); // drop any extra spaces they typed
-    nameInputRef.current?.blur(); // done editing: close the keyboard
+    if (usernameChanged) {
+      const message = await updateUsername(trimmedUsername);
+      if (message !== null) {
+        setUsernameError(message); // e.g. someone already has it
+        setIsSaving(false);
+        return false;
+      }
+      setUsernameInput(trimmedUsername);
+    }
+    setIsSaving(false);
+    // Done editing: close the keyboard
+    nameInputRef.current?.blur();
+    usernameInputRef.current?.blur();
     return true;
   }
 
@@ -106,17 +139,62 @@ export default function EditProfile() {
           </Text>
         </View>
 
-        {/* Initial circle, name and email */}
+        {/* Initial circle (with a pencil to change the photo), username and email */}
         <View style={styles.profileCredentials}>
           <View style={styles.initialCircle}>
             <Text style={styles.initialText}>{initial}</Text>
+            {/* TODO: pick a new photo */}
+            <Pressable accessibilityLabel="Change profile photo" style={styles.photoEditBadge}>
+              <PencilIcon color={WHITE} size={16} />
+            </Pressable>
           </View>
-          <Text style={styles.name}>{name}</Text>
-          <Text style={styles.email}>{email}</Text>
+          {/* Username and email, close together */}
+          <View style={styles.nameGroup}>
+            <Text style={styles.name}>{displayName}</Text>
+            <Text style={styles.email}>{email}</Text>
+          </View>
         </View>
 
         {/* Everything the user can change */}
         <View style={styles.settingsPanel}>
+          {/* Username: the name other users see on Community and the Leaderboard */}
+          <View style={styles.field}>
+            <Text style={styles.label}>Username</Text>
+            <View style={[styles.inputRow, isEditingUsername && styles.inputRowFocused]}>
+              <TextInput
+                value={usernameInput}
+                onChangeText={(text) => {
+                  setUsernameInput(text);
+                  setUsernameError(""); // clear an old error once they edit again
+                }}
+                onFocus={() => setIsEditingUsername(true)}
+                onBlur={() => setIsEditingUsername(false)}
+                editable={!isSaving}
+                placeholder="Pick a username"
+                placeholderTextColor={TEXT_GREY}
+                autoCapitalize="none"
+                autoCorrect={false}
+                autoComplete="username"
+                style={styles.input}
+                ref={usernameInputRef}
+              />
+              {/* Pencil: tapping it starts editing the username */}
+              <Pressable
+                accessibilityLabel="Edit username"
+                onPress={() => usernameInputRef.current?.focus()}
+              >
+                <PencilIcon color={isEditingUsername ? ORANGE : TEXT_GREY} />
+              </Pressable>
+            </View>
+            {usernameChanged && !usernameValid ? (
+              <Text style={styles.errorText}>{USERNAME_RULES_MESSAGE}</Text>
+            ) : usernameError !== "" ? (
+              <Text style={styles.errorText}>{usernameError}</Text>
+            ) : (
+              <Text style={styles.fieldHint}>This username is visible to other users.</Text>
+            )}
+          </View>
+
           {/* Name */}
           <View style={styles.field}>
             <Text style={styles.label}>Name</Text>
@@ -155,10 +233,10 @@ export default function EditProfile() {
             </View>
           </View>
 
-          {/* Profile photo */}
+          {/* Profile photo: replaced by the pencil on the initial circle in the new design.
+              Kept here in case it comes back (also needs CameraIcon imported again).
           <View style={styles.field}>
             <Text style={styles.label}>Profile photo</Text>
-            {/* TODO: pick a new photo */}
             <Pressable style={styles.photoRow}>
               <View style={styles.photoCircle}>
                 <Text style={styles.initialText}>{initial}</Text>
@@ -170,11 +248,21 @@ export default function EditProfile() {
               <CameraIcon color={TEXT_GREY} />
             </Pressable>
           </View>
+          */}
 
           {/* Preferences */}
           <View style={styles.field}>
             <Text style={styles.label}>Preferences</Text>
             <View style={styles.preferenceList}>
+              {/* TODO: let users leave (or rejoin) the leaderboard */}
+              <Pressable style={styles.preferenceRow}>
+                <View style={styles.rowInfo}>
+                  <Text style={styles.rowTitle}>Leaderboard Visibility</Text>
+                  <Text style={styles.rowDescription}>You’re participating in the leaderboard</Text>
+                </View>
+                <ChevronRightIcon color={TEXT_GREY} />
+              </Pressable>
+
               {/* TODO: open study reminder settings */}
               <Pressable style={styles.preferenceRow}>
                 <View style={styles.rowInfo}>
@@ -248,7 +336,7 @@ export default function EditProfile() {
             <View style={styles.leaveTextGroup}>
               <Text style={styles.leaveTitle}>Save changes?</Text>
               <Text style={styles.leaveDescription}>
-                You have unsaved changes to your name. Would you like to save them?
+                You have unsaved changes to your profile. Would you like to save them?
               </Text>
             </View>
             <View style={styles.leaveButtons}>
@@ -283,13 +371,12 @@ const styles = StyleSheet.create({
     flexDirection: "column",
     alignItems: "center",
     gap: 24, // between every section on the page
-    paddingTop: 60, // padding: 60px 24px 84px 24px
+    paddingTop: 60,
     paddingHorizontal: 24,
     paddingBottom: 84,
   },
   // Row holding the back arrow
   backRow: {
-    // Layout
     alignSelf: "stretch", // width: 345px → full width inside the page padding
     flexDirection: "row",
     alignItems: "center",
@@ -297,23 +384,19 @@ const styles = StyleSheet.create({
   },
   // 30×30 circle around the back arrow
   backButton: {
-    // Layout
     width: 30,
     height: 30,
     justifyContent: "center",
     alignItems: "center",
-    // Style
     borderRadius: 100, // fully round
-    backgroundColor: "rgba(255, 255, 255, 0.90)", // white-90
+    // no fill: the new design shows just the arrow
   },
   header: {
     alignSelf: "stretch", // full width, since the page centers its children
   },
   // "Profile & Settings"
   pageTitle: {
-    // Layout
     alignSelf: "stretch",
-    // Typography (Text Font/S2. Subtitle)
     color: TEXT_BLACK,
     fontFamily: "Inter_600SemiBold",
     fontSize: 16,
@@ -321,9 +404,7 @@ const styles = StyleSheet.create({
   },
   // "Update your identity and manage study reminders."
   pageDescription: {
-    // Layout
     alignSelf: "stretch",
-    // Typography (Text Font/B3. Body)
     color: "#6D717F",
     fontFamily: "Inter_400Regular",
     fontSize: 14,
@@ -331,30 +412,50 @@ const styles = StyleSheet.create({
   },
   // Initial circle, name and email (moved from the Profile page)
   profileCredentials: {
-    // Layout
-    alignItems: "center",
+    alignSelf: "stretch", // width: 345px → full width inside the page padding
+    flexDirection: "column",
+    alignItems: "flex-start",
+    gap: 16,
   },
   initialCircle: {
-    // Layout
+    alignSelf: "center", // the circle stays centered, as in the mockup
     width: 80,
     height: 80,
     justifyContent: "center",
     alignItems: "center",
-    // Style
     borderRadius: 40, // half the width makes a circle
     backgroundColor: ORANGE,
   },
+  // Small orange pencil circle on the bottom-right of the initial circle
+  photoEditBadge: {
+    position: "absolute",
+    right: -4,
+    bottom: -4,
+    width: 28,
+    height: 28,
+    justifyContent: "center",
+    alignItems: "center",
+    borderRadius: 14,
+    borderWidth: 2,
+    borderColor: WHITE,
+    backgroundColor: ORANGE,
+  },
   initialText: {
-    // Typography (Text Font/H1)
     color: WHITE,
     textAlign: "center",
     fontFamily: "Inter_600SemiBold",
     fontSize: 48,
     lineHeight: 58,
   },
+  // Wraps the username and email
+  nameGroup: {
+    flexDirection: "column",
+    alignItems: "center",
+    alignSelf: "stretch",
+    gap: 8,
+  },
   name: {
-    // Typography (Text Font/H5)
-    marginTop: 20,
+    alignSelf: "stretch", // full width, so textAlign centers it
     color: TEXT_BLACK,
     fontFamily: "Inter_600SemiBold",
     fontSize: 24,
@@ -362,8 +463,7 @@ const styles = StyleSheet.create({
     textAlign: "center",
   },
   email: {
-    // Typography (Text Font/B4. Body)
-    marginTop: 8,
+    alignSelf: "stretch", // full width, so textAlign centers it
     color: TEXT_BLACK,
     fontFamily: "Inter_500Medium",
     fontSize: 14,
@@ -372,26 +472,20 @@ const styles = StyleSheet.create({
   },
   // Wraps Name, Email, Profile photo, and Preferences
   settingsPanel: {
-    // Layout
     flexDirection: "column",
     alignItems: "flex-start",
     alignSelf: "stretch", // full width, since the page centers its children
     gap: 16,
     padding: 16,
-    // Style
-    borderRadius: 12,
-    backgroundColor: "#F9FAFB", // Grey-50
+    // no fill or rounded corners: the page background shows through in the new design
   },
   field: {
-    // Layout
     alignSelf: "stretch", // full width, since the panel lines its children up on the left
     gap: 8,
   },
   // "Name", "Email", "Profile photo", "Preferences"
   label: {
-    // Layout
     alignSelf: "stretch", // flex: 1 0 0 → full width (flex: 1 here would stretch it taller)
-    // Typography (Text Font/B2. Body)
     color: TEXT_BLACK,
     fontFamily: "Inter_500Medium",
     fontSize: 16,
@@ -399,44 +493,38 @@ const styles = StyleSheet.create({
   },
   // The input box: the border sits on this row so the pencil is inside the box.
   inputRow: {
-    // Layout
     flexDirection: "row",
     alignItems: "center",
     alignSelf: "stretch",
     gap: 12, // between the text and the pencil
     padding: 12,
-    // Style
     borderRadius: 12,
     borderWidth: 1.5,
-    borderColor: "#E5E7EA", // Grey-200
-    backgroundColor: "#F9FAFB", // Grey-50
+    borderColor: ORANGE_100,
+    backgroundColor: WHITE,
   },
-  // While typing: orange border and light orange fill
+  // While typing: orange border, white fill (radius 12 and 1.5 border come from inputRow)
   inputRowFocused: {
-    borderColor: ORANGE, // Primary-500
-    backgroundColor: "#FFF5EB", // Primary-50
+    borderColor: ORANGE,
+    backgroundColor: WHITE,
   },
   // The typed name or email
   input: {
-    // Layout
     flex: 1, // flex: 1 0 0 → takes the space left of the pencil
     height: 24, // the spec's 24px line height; lineHeight on a TextInput pushes the text down on iOS
     padding: 0, // the row's 12px padding is the only space around the text
-    // Typography (Text Font/B1. Body)
     color: TEXT_BLACK,
     fontFamily: "Inter_400Regular",
     fontSize: 16,
   },
   // Save changes and Log out, stacked
   buttonGroup: {
-    // Layout
     flexDirection: "column",
     alignItems: "flex-start",
     alignSelf: "stretch",
     gap: 12,
   },
   saveButton: {
-    // Layout
     flexDirection: "row", // spinner and text side by side
     gap: 8,
     height: 48, // the text is centered in this height, so no top/bottom padding
@@ -444,9 +532,8 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     alignItems: "center",
     alignSelf: "stretch",
-    // Style
     borderRadius: 12,
-    backgroundColor: ORANGE, // Primary-500
+    backgroundColor: ORANGE,
   },
   // Faded until there's a changed, non-empty name to save
   saveButtonDisabled: {
@@ -457,9 +544,15 @@ const styles = StyleSheet.create({
     lineHeight: 24, // a Text (unlike a TextInput) centers fine with a line height
   },
   errorText: {
-    // Typography
     color: ERROR_RED,
     fontSize: 12,
+  },
+  // "This username is visible to other users."
+  fieldHint: {
+    color: "#6D717F",
+    fontFamily: "Inter_400Regular",
+    fontSize: 14,
+    lineHeight: 20,
   },
   saveText: {
     // Typography (placeholder: same as Log out, in white)
@@ -471,34 +564,28 @@ const styles = StyleSheet.create({
   },
   // Profile photo box: circle, text, camera
   photoRow: {
-    // Layout
     flexDirection: "row",
     alignItems: "center",
     alignSelf: "stretch",
     gap: 12,
-    paddingVertical: 12, // padding: 12px 14px
+    paddingVertical: 12,
     paddingHorizontal: 14,
-    // Style
     borderRadius: 8,
     borderWidth: 1.5,
-    borderColor: "#E5E7EA", // Grey-200
+    borderColor: "#E5E7EA",
     backgroundColor: WHITE,
   },
   photoCircle: {
-    // Layout
     width: 80,
     height: 80,
     justifyContent: "center",
     alignItems: "center",
-    // Style
     borderRadius: 40, // half the width makes a circle
-    backgroundColor: ORANGE, // Primary-500
+    backgroundColor: ORANGE,
   },
   // "Current photo"
   photoTitle: {
-    // Layout
     alignSelf: "stretch",
-    // Typography (Text Font/B4. Body)
     color: TEXT_BLACK,
     fontFamily: "Inter_500Medium",
     fontSize: 14,
@@ -506,9 +593,7 @@ const styles = StyleSheet.create({
   },
   // "Tap to update your profile image."
   photoDescription: {
-    // Layout
     alignSelf: "stretch",
-    // Typography (Text Font/B3. Body)
     color: "#6D717F",
     fontFamily: "Inter_400Regular",
     fontSize: 14,
@@ -519,9 +604,7 @@ const styles = StyleSheet.create({
   },
   // Preference row title, e.g. "Study reminders"
   rowTitle: {
-    // Layout
     alignSelf: "stretch",
-    // Typography (Text Font/B4. Body)
     color: TEXT_BLACK,
     fontFamily: "Inter_500Medium",
     fontSize: 14,
@@ -529,9 +612,7 @@ const styles = StyleSheet.create({
   },
   // Preference row description, e.g. "Daily at 7:00 PM"
   rowDescription: {
-    // Layout
     alignSelf: "stretch",
-    // Typography (Text Font/B3. Body)
     color: "#6D717F",
     fontFamily: "Inter_400Regular",
     fontSize: 14,
@@ -542,63 +623,53 @@ const styles = StyleSheet.create({
   },
   // One preference: text on the left, (On) and arrow on the right
   preferenceRow: {
-    // Layout
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
     alignSelf: "stretch",
     gap: 12, // keeps the text from touching "On" or the arrow
-    paddingVertical: 12, // padding: 12px 14px
+    paddingVertical: 12,
     paddingHorizontal: 14,
-    // Style
     borderRadius: 8,
     borderWidth: 1.5,
-    borderColor: "#E5E7EA", // Grey-200
+    borderColor: ORANGE_100,
     backgroundColor: WHITE,
   },
   // "On" next to Study reminders
   reminderStatus: {
-    // Typography (Text Font/B4. Body)
-    color: ORANGE, // Text-accent
+    color: ORANGE,
     fontFamily: "Inter_500Medium",
     fontSize: 14,
     lineHeight: 20,
   },
   // Dark see-through layer behind the "Save changes?" popup (same as Edit Deck's)
   leaveOverlay: {
-    // Layout
     flex: 1,
     justifyContent: "center",
     alignItems: "center",
     padding: 24,
-    // Style
-    backgroundColor: "rgba(20, 17, 15, 0.48)",
+    backgroundColor: "rgba(19, 25, 39, 0.48)",
   },
   // The "Save changes?" popup
   leaveBox: {
-    // Layout
     width: "100%", // same width as the page's content: the overlay has the page's 24px side padding
     flexDirection: "column",
     alignItems: "flex-start",
     gap: 20,
-    paddingVertical: 28, // padding: 28px 24px
+    paddingVertical: 28,
     paddingHorizontal: 24,
-    // Style
     borderRadius: 16,
     backgroundColor: WHITE,
     boxShadow: "0 8px 32px 0 rgba(19, 25, 39, 0.19)",
   },
   // Title and description
   leaveTextGroup: {
-    // Layout
     alignSelf: "stretch",
     gap: 8,
   },
   // "Save changes?"
   leaveTitle: {
-    // Layout
     alignSelf: "stretch", // full width so text-align: center centers it in the popup
-    // Typography (Text Font/S2. Subtitle)
     color: TEXT_BLACK,
     textAlign: "center",
     fontFamily: "Inter_600SemiBold",
@@ -607,9 +678,7 @@ const styles = StyleSheet.create({
   },
   // "You have unsaved changes to your name…"
   leaveDescription: {
-    // Layout
     alignSelf: "stretch",
-    // Typography (Text Font/B3. Body)
     color: "#6D717F",
     textAlign: "center",
     fontFamily: "Inter_400Regular",
@@ -618,22 +687,19 @@ const styles = StyleSheet.create({
   },
   // Save changes and Keep editing, stacked
   leaveButtons: {
-    // Layout
     alignSelf: "stretch",
     gap: 12,
   },
   leaveSaveButton: {
-    // Layout
     flexDirection: "row", // spinner and text side by side
     gap: 8,
-    paddingVertical: 14, // padding: 14px 20px
+    paddingVertical: 14,
     paddingHorizontal: 20,
     justifyContent: "center",
     alignItems: "center",
     alignSelf: "stretch",
-    // Style
     borderRadius: 12,
-    backgroundColor: ORANGE, // Primary-500
+    backgroundColor: ORANGE,
   },
   leaveSaveText: {
     // Typography (same as the page's Save changes)
@@ -644,16 +710,14 @@ const styles = StyleSheet.create({
     lineHeight: 20,
   },
   keepEditingButton: {
-    // Layout
-    paddingVertical: 14, // padding: 14px 20px
+    paddingVertical: 14,
     paddingHorizontal: 20,
     justifyContent: "center",
     alignItems: "center",
     alignSelf: "stretch",
-    // Style
     borderRadius: 12,
     borderWidth: 1.5,
-    borderColor: ORANGE, // Primary-500
+    borderColor: ORANGE,
     backgroundColor: WHITE,
   },
   keepEditingText: {
@@ -666,12 +730,10 @@ const styles = StyleSheet.create({
   },
   // Log out button and the note under it (same as the Profile page)
   logOutGroup: {
-    // Layout
     alignSelf: "stretch",
     gap: 16,
   },
   logOutButton: {
-    // Layout
     flexDirection: "row", // spinner and text side by side
     gap: 8,
     height: 48, // the text is centered in this height, so no top/bottom padding
@@ -679,32 +741,27 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     alignItems: "center",
     alignSelf: "stretch",
-    // Style
     borderRadius: 12,
     borderWidth: 1.5,
     borderColor: ORANGE,
-    // no fill: only the orange border
+    backgroundColor: WHITE, // white fill in the new design
     boxShadow: "0 8px 18px 0 rgba(204, 77, 0, 0.16)",
   },
   logOutButtonLoading: {
-    // Style
     borderColor: "#652A06",
-    backgroundColor: "#652A06", // dark brown from the mockup (estimated)
+    backgroundColor: "#652A06",
   },
   logOutText: {
-    // Typography (Button Font/Large)
-    color: ORANGE, // Text-accent
+    color: ORANGE,
     textAlign: "center",
     fontFamily: "Inter_600SemiBold",
     fontSize: 16,
     lineHeight: 20,
   },
   logOutTextLoading: {
-    // Typography
     color: WHITE,
   },
   logOutNote: {
-    // Typography
     color: "#6B6B6B",
     fontFamily: "Inter_400Regular",
     fontSize: 12,

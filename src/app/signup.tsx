@@ -1,8 +1,8 @@
 import PageBackground from "@/components/PageBackground";
-import { ERROR_RED, ORANGE, TEXT_BLACK, TEXT_GREY, WHITE } from "@/constants/theme";
+import { ERROR_RED, ORANGE, ORANGE_100, TEXT_BLACK, TEXT_GREY, WHITE } from "@/constants/theme";
 import { EyeIcon, EyeOffIcon } from "@/components/Icons";
 import { DUPLICATE_EMAIL_MESSAGE, useAuth } from "@/store/auth";
-import { router } from "expo-router";
+import { Redirect, router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
 import {
     ActivityIndicator,
@@ -37,15 +37,18 @@ function getPasswordFormatError(password: string) {
 }
 
 export default function Signup({}) {
+  // The username picked on the Create your username page, just before this one.
+  const { username } = useLocalSearchParams<{ username?: string }>();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [emailError, setEmailError] = useState("");
   const [passwordError, setPasswordError] = useState("");
-  const [confirmMessage, setConfirmMessage] = useState("");
   const [emailTaken, setEmailTaken] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  // The box being typed in gets the orange "editing" border.
+  const [focused, setFocused] = useState<"name" | "email" | "password" | null>(null);
   const auth = useAuth();
 
   // Recalculated on every keystroke, so errors appear and disappear as the user types.
@@ -88,7 +91,7 @@ export default function Signup({}) {
     // Create the account with Supabase. The button is disabled while this runs,
     // so tapping it again can't send a second sign-up.
     setIsSubmitting(true);
-    const message = await auth.signUp(name, email, password);
+    const message = await auth.signUp(name, email, password, username ?? "");
     setIsSubmitting(false); // always re-enable, whether it worked or not
 
     if (message === DUPLICATE_EMAIL_MESSAGE) {
@@ -99,11 +102,13 @@ export default function Signup({}) {
     }
     if (message !== null) {
       setPasswordError(message);
-      return;
     }
-    // Email confirmation is on, so they aren't logged in yet.
-    setConfirmMessage("Check your email to confirm your account, then log in.");
+    // On success there's nothing to do here: email confirmation is off, so they're
+    // logged in right away and Stack.Protected moves them into the app.
   }
+
+  // Opened without a username (e.g. an old link): pick one first.
+  if (!username) return <Redirect href="/createusername" />;
 
   return (
     <PageBackground>
@@ -118,19 +123,21 @@ export default function Signup({}) {
             <Text style={styles.label}>Full name</Text>
             <TextInput
               placeholder="Enter your full name"
-              placeholderTextColor="#A0A4AB"
+              placeholderTextColor="#6D717F"
               value={name}
               onChangeText={setName}
               autoCapitalize="words"
               autoComplete="name"
-              style={styles.input}
+              onFocus={() => setFocused("name")}
+              onBlur={() => setFocused(null)}
+              style={[styles.input, focused === "name" && styles.inputFocused]}
             />
           </View>
           <View style={styles.field}>
             <Text style={styles.label}>Email address</Text>
             <TextInput
               placeholder="you@example.com"
-              placeholderTextColor="#A0A4AB"
+              placeholderTextColor="#6D717F"
               value={email}
               onChangeText={(text) => {
                 setEmail(text);
@@ -141,7 +148,9 @@ export default function Signup({}) {
               keyboardType="email-address"
               autoCapitalize="none"
               autoComplete="email"
-              style={styles.input}
+              onFocus={() => setFocused("email")}
+              onBlur={() => setFocused(null)}
+              style={[styles.input, focused === "email" && styles.inputFocused]}
             />
             {emailMessage !== "" && <Text style={styles.errorText}>{emailMessage}</Text>}
             {emailTaken && (
@@ -155,7 +164,7 @@ export default function Signup({}) {
             <View style={styles.passwordRow}>
               <TextInput
                 placeholder="Enter your password"
-                placeholderTextColor="#A0A4AB"
+                placeholderTextColor="#6D717F"
                 value={password}
                 onChangeText={(text) => {
                   setPassword(text);
@@ -164,7 +173,13 @@ export default function Signup({}) {
                 secureTextEntry={!showPassword}
                 autoCapitalize="none"
                 autoComplete="off" // "new-password" makes iOS cover the field with a "Strong Password" suggestion
-                style={[styles.input, styles.passwordInput]}
+                onFocus={() => setFocused("password")}
+                onBlur={() => setFocused(null)}
+                style={[
+                  styles.input,
+                  styles.passwordInput,
+                  focused === "password" && styles.inputFocused,
+                ]}
               />
               <Pressable
                 accessibilityLabel={showPassword ? "Hide password" : "Show password"}
@@ -204,12 +219,6 @@ export default function Signup({}) {
             <Text style={styles.signInLink}>Sign in</Text>
           </Pressable>
         </View>
-        {confirmMessage !== "" && (
-          <Pressable onPress={() => router.replace("/login")}>
-            <Text style={styles.confirmText}>{confirmMessage}</Text>
-            <Text style={styles.loginLink}>Go to log in</Text>
-          </Pressable>
-        )}
       </ScrollView>
     </PageBackground>
   );
@@ -217,15 +226,12 @@ export default function Signup({}) {
 
 const styles = StyleSheet.create({
   container: {
-    // Layout
     flexGrow: 1,
-    paddingVertical: 50,
+    paddingVertical: 84, // every login / sign-up page: 84 top and bottom, 24 on the sides
     paddingHorizontal: 24,
   },
   text: {
-    // Layout
     alignSelf: "stretch",
-    // Typography
     color: ORANGE,
     fontFamily: "Inter_500Medium",
     fontSize: 12,
@@ -233,16 +239,13 @@ const styles = StyleSheet.create({
     textTransform: "uppercase",
   },
   pageTitle: {
-    // Layout
     marginTop: 12,
-    // Typography
     color: "#262422",
     fontFamily: "Inter_600SemiBold",
     fontSize: 28,
     lineHeight: 34,
   },
   briefText: {
-    // Typography
     color: "#6B6B6B",
     fontSize: 15,
     lineHeight: 22,
@@ -250,59 +253,57 @@ const styles = StyleSheet.create({
     marginBottom: 32,
   },
   fields: {
-    // Layout
     alignSelf: "stretch",
     alignItems: "flex-start",
     gap: 16,
   },
   field: {
-    // Layout
     alignSelf: "stretch",
     gap: 8,
   },
   label: {
-    // Typography
     color: TEXT_BLACK,
     fontFamily: "Inter_500Medium",
     fontSize: 16,
     lineHeight: 24,
   },
   input: {
-    // Layout
-    padding: 12,
+    // Layout: padding 12 → height = 24 (line) + 12 + 12 + 1.5 + 1.5 (border)
+    height: 51,
+    paddingHorizontal: 12,
+    paddingVertical: 0, // the height centers the text (top/bottom padding on a TextInput pushes it off-center on iOS)
     alignSelf: "stretch",
-    // Style
     borderRadius: 12,
     borderWidth: 1.5,
-    borderColor: "#E5E7EA",
-    backgroundColor: "#F9FAFB",
-    // Typography
-    color: "#1F1F1F",
-    fontSize: 15,
+    borderColor: ORANGE_100,
+    backgroundColor: WHITE,
+    // Typography (Text Font/B1. Body): typed text black, placeholder grey (placeholderTextColor)
+    color: TEXT_BLACK,
+    fontFamily: "Inter_400Regular",
+    fontSize: 16,
+  },
+  // While typing: orange border, white fill (same padding, radius and width)
+  inputFocused: {
+    borderColor: ORANGE,
+    backgroundColor: WHITE,
   },
   passwordRow: {
-    // Layout
     justifyContent: "center",
   },
   passwordInput: {
-    // Layout
-    paddingRight: 48, // room for the eye button
+    paddingRight: 48, // 12 padding + 24 eye + 12 gap
   },
   eyeButton: {
-    // Layout
     position: "absolute",
-    right: 14,
+    right: 8, // + its 4 padding = the box's 12 padding
     padding: 4,
   },
   errorText: {
-    // Typography
     color: ERROR_RED,
     fontSize: 12,
   },
   policyText: {
-    // Layout
     marginTop: 12,
-    // Typography
     color: "#777570",
     textAlign: "center",
     fontFamily: "Inter_400Regular",
@@ -310,21 +311,12 @@ const styles = StyleSheet.create({
     lineHeight: 12,
   },
   policyLink: {
-    // Typography
     color: ORANGE,
     fontFamily: "Inter_600SemiBold",
     fontSize: 10,
     lineHeight: 12,
   },
-  confirmText: {
-    // Typography
-    color: "#1F1F1F",
-    fontSize: 14,
-    textAlign: "center",
-    marginTop: 18,
-  },
   loginLink: {
-    // Typography
     color: ORANGE,
     fontSize: 14,
     fontWeight: "700",
@@ -352,7 +344,6 @@ const styles = StyleSheet.create({
     fontWeight: "700",
   },
   buttonDisabled: {
-    // Style
     opacity: 0.5, // faded while the account is being created
   },
   createAccountButton: {
@@ -368,7 +359,6 @@ const styles = StyleSheet.create({
     marginTop: 36,
   },
   signInRow: {
-    // Layout
     flexDirection: "row",
     justifyContent: "center",
     alignSelf: "stretch",
@@ -376,7 +366,6 @@ const styles = StyleSheet.create({
     marginTop: 16,
   },
   signInText: {
-    // Typography
     color: "#777570",
     textAlign: "center",
     fontFamily: "Inter_500Medium",
@@ -384,7 +373,6 @@ const styles = StyleSheet.create({
     lineHeight: 16,
   },
   signInLink: {
-    // Typography
     color: ORANGE,
     textAlign: "center",
     fontFamily: "Inter_700Bold",
@@ -392,12 +380,10 @@ const styles = StyleSheet.create({
     lineHeight: 16,
   },
   createAccountButtonLoading: {
-    // Style
     borderColor: "#652A06",
-    backgroundColor: "#652A06", // dark brown from the mockup (estimated)
+    backgroundColor: "#652A06",
   },
   createAccountTextLoading: {
-    // Typography
     color: WHITE,
   },
   createAccountText: {

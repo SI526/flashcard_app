@@ -1,11 +1,9 @@
 import PageBackground from "@/components/PageBackground";
 import { ORANGE, TEXT_BLACK, TEXT_GREY, WHITE } from "@/constants/theme";
-import { AccountsCenterIcon, ChevronRightIcon, FlameIcon, StreakCheckIcon } from "@/components/Icons";
-import { useAuth } from "@/store/auth";
+import { AccountsCenterIcon, ChevronRightIcon, FlameIcon, StreakFlameIcon } from "@/components/Icons";
 import { type StreakState, useStreaks } from "@/store/streaks";
 import { router } from "expo-router";
-import { useState } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 
 // The streak card's heading and message for each streak state.
 function streakHeading(state: StreakState, currentStreak: number) {
@@ -26,19 +24,8 @@ function streakHeading(state: StreakState, currentStreak: number) {
 }
 
 export default function Profile() {
-  const { logOut } = useAuth();
   const { currentStreak, longestStreak, state, week } = useStreaks();
   const heading = streakHeading(state, currentStreak);
-  const [isLoggingOut, setIsLoggingOut] = useState(false);
-
-  // The button is disabled and shows a spinner while this runs. Once logged out,
-  // Stack.Protected sends the user to Welcome; resetting the state brings the button
-  // back if something goes wrong.
-  async function handleLogOut() {
-    setIsLoggingOut(true);
-    await logOut();
-    setIsLoggingOut(false);
-  }
 
   return (
     <PageBackground>
@@ -115,26 +102,14 @@ export default function Profile() {
                     {day.letter}
                   </Text>
                   <View style={[styles.dayCircle, day.studied && styles.dayCircleStudied]}>
-                    {day.studied && <StreakCheckIcon color={WHITE} />}
+                    {day.studied && <StreakFlameIcon color={WHITE} />}
                   </View>
                 </View>
               ))}
             </View>
           </View>
         </View>
-        <View style={styles.logOutGroup}>
-          <Pressable
-            style={[styles.logOutButton, isLoggingOut && styles.logOutButtonLoading]}
-            onPress={handleLogOut}
-            disabled={isLoggingOut}
-          >
-            {isLoggingOut && <ActivityIndicator color={WHITE} />}
-            <Text style={[styles.logOutText, isLoggingOut && styles.logOutTextLoading]}>
-              {isLoggingOut ? "Logging out…" : "Log out"}
-            </Text>
-          </Pressable>
-          <Text style={styles.logOutNote}>You&apos;ll need to log in again to access your decks.</Text>
-        </View>
+        {/* Log out lives on Profile & Settings (Accounts Center), not here. */}
       </View>
     </PageBackground>
   );
@@ -142,14 +117,12 @@ export default function Profile() {
 
 const styles = StyleSheet.create({
   container: {
-    // Layout
     flex: 1,
     paddingHorizontal: 24,
     paddingTop: 80,
   },
   // Wraps the Account label, title, and description
   headerGroup: {
-    // Layout
     flexDirection: "column",
     alignItems: "flex-start",
     gap: 8, // between Account and My profile
@@ -157,12 +130,10 @@ const styles = StyleSheet.create({
   },
   // Wraps the title and description
   titleGroup: {
-    // Layout
     alignSelf: "stretch",
     gap: 4, // between My profile and the description
   },
   account: {
-    // Typography (Text Font/LABEL)
     color: ORANGE,
     fontFamily: "Inter_500Medium",
     fontSize: 12,
@@ -170,18 +141,14 @@ const styles = StyleSheet.create({
     textTransform: "uppercase",
   },
   title: {
-    // Layout
     alignSelf: "stretch",
-    // Typography (Text Font/H4)
     color: "#262422",
     fontFamily: "Inter_600SemiBold",
     fontSize: 28,
     lineHeight: 34,
   },
   description: {
-    // Layout
     alignSelf: "stretch",
-    // Typography (Text Font/B4. Body)
     color: "#777570",
     fontFamily: "Inter_500Medium",
     fontSize: 14,
@@ -198,7 +165,6 @@ const styles = StyleSheet.create({
   },
   // Wraps the icon circle and the text, to the left of the arrow
   accountsCenterContent: {
-    // Layout
     flex: 1, // flex: 1 0 0 → takes the space left of the arrow
     flexDirection: "row",
     justifyContent: "center",
@@ -207,22 +173,18 @@ const styles = StyleSheet.create({
   },
   // Orange circle behind the profile icon
   accountsCenterIconCircle: {
-    // Layout
     width: 40,
     height: 40,
     justifyContent: "center",
     alignItems: "center",
-    // Style
     borderRadius: 20, // half the width makes a circle
     backgroundColor: ORANGE,
   },
   // Right arrow at the end of the Accounts Center button
   chevron: {
-    // Layout
     flexShrink: 0, // long text wraps instead of squeezing the arrow
   },
   accountsCenterTextGroup: {
-    // Layout
     flex: 1,
   },
   accountsCenterTitle: {
@@ -233,7 +195,6 @@ const styles = StyleSheet.create({
     lineHeight: 20,
   },
   accountsCenterText: {
-    // Typography (Text Font/B3. Body)
     color: "#6D717F",
     fontFamily: "Inter_400Regular",
     fontSize: 14,
@@ -248,7 +209,6 @@ const styles = StyleSheet.create({
     gap: 16,
     padding: 16,
     marginTop: 24, // gap between the Accounts Center button and this card
-    // Style
     borderRadius: 12,
     borderWidth: 1.5,
     borderColor: "#0095FF",
@@ -257,7 +217,6 @@ const styles = StyleSheet.create({
   // Streak card styles below are basic layout only; exact styles coming later.
   // Icon circle on the left, streak message on the right
   streakHeader: {
-    // Layout
     flexDirection: "row",
     alignItems: "center", // flame circle centered next to the two lines of text
     alignSelf: "stretch",
@@ -265,30 +224,25 @@ const styles = StyleSheet.create({
   },
   // Blue circle behind the flame icon
   streakIconCircle: {
-    // Layout
     width: 40,
     height: 40,
     flexDirection: "column",
     justifyContent: "center",
     alignItems: "center",
-    // Style
     borderRadius: 20,
-    backgroundColor: "#0095FF", // Blue-500
+    backgroundColor: "#0095FF",
   },
   // White box for the current or longest streak
   streakStat: {
-    // Layout
     flexDirection: "column",
     alignItems: "center",
     alignSelf: "stretch",
     gap: 4,
     padding: 12,
-    // Style
     borderRadius: 8,
     backgroundColor: WHITE,
   },
   streakStatLabel: {
-    // Typography (Text Font/LABEL)
     color: "#6D717F",
     fontFamily: "Inter_500Medium",
     fontSize: 12,
@@ -296,7 +250,6 @@ const styles = StyleSheet.create({
     textTransform: "uppercase",
   },
   streakStatValue: {
-    // Typography (Text Font/H4)
     color: TEXT_BLACK,
     fontFamily: "Inter_600SemiBold",
     fontSize: 28,
@@ -308,7 +261,6 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   weeklyLabel: {
-    // Typography (Text Font/LABEL)
     color: TEXT_BLACK,
     fontFamily: "Inter_500Medium",
     fontSize: 12,
@@ -321,53 +273,46 @@ const styles = StyleSheet.create({
   },
   // One day: letter on top, circle below
   dayColumn: {
-    // Layout
-    flex: 1, // flex: 1 0 0
+    flex: 1,
     flexDirection: "column",
     alignItems: "center",
     gap: 6,
   },
   dayLetter: {
-    // Typography (Text Font/C2. Caption)
     color: "#6D717F",
     fontFamily: "Inter_500Medium",
     fontSize: 12,
     lineHeight: 16,
   },
-  // Today's letter: bold and black, like the mockup (estimated until specs arrive)
+  // Today's letter: bold and black, like the mockup
   dayLetterToday: {
     color: TEXT_BLACK,
     fontFamily: "Inter_700Bold",
   },
   // Day not studied: empty grey circle
   dayCircle: {
-    // Layout
     width: 28,
     height: 28,
     flexDirection: "column",
     justifyContent: "center",
     alignItems: "center",
-    // Style
     borderRadius: 14,
     borderWidth: 1.5,
     borderColor: "#E5E7EA",
     backgroundColor: "#F3F4F6",
   },
-  // Day studied: orange circle with a white check
+  // Day studied: orange circle with a white flame
   dayCircleStudied: {
     borderColor: ORANGE,
     backgroundColor: ORANGE,
   },
   signedInTextGroup: {
-    // Layout
     flex: 1,
     gap: 4,
   },
   // "You’re on a N-day streak!"
   signedInText: {
-    // Layout
     alignSelf: "stretch",
-    // Typography (Text Font/S1. Subtitle)
     color: TEXT_BLACK,
     fontFamily: "Inter_600SemiBold",
     fontSize: 18,
@@ -375,60 +320,10 @@ const styles = StyleSheet.create({
   },
   // "Keep studying to extend your run."
   syncedText: {
-    // Layout
     alignSelf: "stretch",
-    // Typography (Text Font/B4. Body)
     color: "#6D717F",
     fontFamily: "Inter_500Medium",
     fontSize: 14,
     lineHeight: 20,
-  },
-  logOutGroup: {
-    // Layout
-    marginTop: 24, // gap between the streak card and Log out
-    marginBottom: 100,
-    gap: 16,
-  },
-  // Same as the Log out button on Edit Profile
-  logOutButton: {
-    // Layout
-    flexDirection: "row", // spinner and text side by side
-    gap: 8,
-    height: 48, // the text is centered in this height, so no top/bottom padding
-    paddingHorizontal: 20, // (padding 14px top/bottom would leave too little room and cut off the "g")
-    justifyContent: "center",
-    alignItems: "center",
-    alignSelf: "stretch",
-    // Style
-    borderRadius: 12,
-    borderWidth: 1.5,
-    borderColor: ORANGE,
-    // no fill: only the orange border
-    boxShadow: "0 8px 18px 0 rgba(204, 77, 0, 0.16)",
-  },
-  logOutButtonLoading: {
-    // Style
-    borderColor: "#652A06",
-    backgroundColor: "#652A06", // dark brown from the mockup (estimated)
-  },
-  logOutTextLoading: {
-    // Typography
-    color: WHITE,
-  },
-  logOutText: {
-    // Typography (Button Font/Large)
-    color: ORANGE, // Text-accent
-    textAlign: "center",
-    fontFamily: "Inter_600SemiBold",
-    fontSize: 16,
-    lineHeight: 20,
-  },
-  logOutNote: {
-    // Typography
-    color: "#6B6B6B",
-    fontFamily: "Inter_400Regular",
-    fontSize: 12,
-    lineHeight: 16,
-    textAlign: "center",
   },
 });

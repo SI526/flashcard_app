@@ -66,9 +66,13 @@ export default function EditDeck() {
       { id: `new-${Date.now()}`, term: "", answer: "", starred: false },
     ]);
   }
+  // A deck always keeps at least one card, so the last one can't be removed
+  // (add another first, or delete the whole deck).
   function removeCard(cardId: string) {
     setCards((previousCards) =>
-      previousCards.filter((card) => card.id !== cardId),
+      previousCards.length <= 1
+        ? previousCards
+        : previousCards.filter((card) => card.id !== cardId),
     );
   }
 
@@ -166,10 +170,13 @@ export default function EditDeck() {
                 Please enter a definition.
               </Text>
             )}
+            {/* Faded and off when it's the only card left */}
             <Pressable
               onPress={() => removeCard(card.id)}
-              style={styles.deleteButton}
+              disabled={cards.length <= 1}
+              style={[styles.deleteButton, cards.length <= 1 && styles.deleteDisabled]}
               accessibilityLabel="Delete card"
+              accessibilityHint={cards.length <= 1 ? "A deck needs at least one card." : undefined}
             >
               <TrashIcon color={ORANGE} />
             </Pressable>
@@ -243,7 +250,6 @@ const styles = StyleSheet.create({
   },
   // Wraps the title, description, and Start Studying button
   header: {
-    // Layout
     width: "100%", // width: 265px → full width, capped at 265
     maxWidth: 265,
     flexDirection: "column",
@@ -253,66 +259,53 @@ const styles = StyleSheet.create({
   },
   // Wraps the title + description
   deckInfo: {
-    // Layout
     flexDirection: "column",
     alignItems: "flex-start",
     gap: 12,
     alignSelf: "stretch",
   },
   deckTitle: {
-    // Layout
     alignSelf: "stretch",
-    // Typography (Text Font/H4)
-    fontFamily: "Inter_600SemiBold", // font-family: Inter + font-weight: 600
+    fontFamily: "Inter_600SemiBold",
     fontSize: 28,
     lineHeight: 34,
   },
   deckDescription: {
-    // Layout
     alignSelf: "stretch",
-    // Typography (Text Font/B1. Body)
     color: "#000",
-    fontFamily: "Inter_400Regular", // font-family: Inter + font-weight: 400
+    fontFamily: "Inter_400Regular",
     fontSize: 16,
     lineHeight: 24,
   },
   // Card styles match create.tsx
   card: {
-    // Layout
     width: "100%", // width: 345px → full width inside the page padding
     paddingVertical: 12,
     paddingHorizontal: 20,
     justifyContent: "center",
     marginTop: 12,
-    // Style
     borderRadius: 8,
     borderWidth: 1,
     borderColor: ORANGE_100,
     backgroundColor: WHITE,
   },
   term: {
-    // Layout
     height: 27,
     alignSelf: "stretch",
     paddingVertical: 0, // padding would cut off the text in a 27-tall box
-    // Style
     borderBottomWidth: 1,
     borderBottomColor: ORANGE_100,
-    // Typography
     color: TEXT_BLACK,
     fontFamily: "Inter_400Regular",
     fontSize: 16,
   },
   answer: {
-    // Layout
     minHeight: 27, // grows for long definitions, since this input is multiline
     alignSelf: "stretch",
     paddingVertical: 0,
     marginTop: 12,
-    // Style
     borderBottomWidth: 1,
     borderBottomColor: ORANGE_100,
-    // Typography
     color: TEXT_BLACK,
     fontFamily: "Inter_400Regular",
     fontSize: 16,
@@ -328,6 +321,10 @@ const styles = StyleSheet.create({
     marginTop: 5,
     color: ERROR_RED,
   },
+  // Trash button on the only card left
+  deleteDisabled: {
+    opacity: 0.4,
+  },
   deleteButton: {
     alignSelf: "center",
     height: 24,
@@ -340,27 +337,23 @@ const styles = StyleSheet.create({
     marginTop: 12,
   },
   startStudyButton: {
-    // Layout
     alignSelf: "flex-start",
     height: 40,
-    paddingVertical: 12, // padding: 12px 16px
+    paddingVertical: 12,
     paddingHorizontal: 16,
     justifyContent: "center",
     alignItems: "center",
-    // Style
     borderRadius: 12,
     backgroundColor: TEXT_GREY, // grey: disabled while editing (Figma icon-grey, #9EA2AE)
   },
   startStudyText: {
-    // Typography (Button Font/Medium)
     color: WHITE, // white so it shows on the grey button
     textAlign: "center",
-    fontFamily: "Inter_600SemiBold", // font-family: Inter + font-weight: 600
+    fontFamily: "Inter_600SemiBold",
     fontSize: 14,
     lineHeight: 16,
   },
   stickyButtons: {
-    // Layout
     position: "absolute",
     left: 0,
     right: 0,
@@ -370,11 +363,9 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     alignItems: "center",
     gap: 16,
-    // Style
     backgroundColor: "rgba(255, 255, 255, 0.90)",
   },
   buttonRow: {
-    // Layout
     flexDirection: "row",
     justifyContent: "center",
     alignItems: "center",
@@ -426,7 +417,6 @@ const styles = StyleSheet.create({
     textAlign: "center",
   },
   cancelText: {
-    // Typography (Text Font/C1. Caption)
     color: TEXT_GREY,
     fontFamily: "Inter_700Bold",
     fontSize: 12,
@@ -434,32 +424,26 @@ const styles = StyleSheet.create({
   },
   // The dimmed layer covering the whole screen behind the cancel box
   cancelOverlay: {
-    // Layout
     flex: 1,
     justifyContent: "center",
     alignItems: "center",
     padding: 21,
-    // Style
     backgroundColor: "rgba(20, 17, 15, 0.48)",
   },
   // The box holding the question and the two buttons
   cancelBox: {
-    // Layout
     width: "100%",
     maxWidth: 350,
     padding: 24,
     alignItems: "flex-start",
     gap: 24,
-    // Style
     borderRadius: 12,
     borderWidth: 1.5,
     borderColor: "#F3F4F6",
     backgroundColor: "#F9FAFB",
   },
   cancelTitle: {
-    // Layout
     alignSelf: "stretch",
-    // Typography (Text Font/S2. Subtitle)
     color: TEXT_BLACK,
     textAlign: "center",
     fontFamily: "Inter_600SemiBold",
@@ -467,19 +451,16 @@ const styles = StyleSheet.create({
     lineHeight: 24,
   },
   keepEditingButton: {
-    // Layout
     height: 48,
     paddingVertical: 14,
     paddingHorizontal: 20,
     justifyContent: "center",
     alignItems: "center",
     alignSelf: "stretch",
-    // Style
     borderRadius: 12,
     backgroundColor: ORANGE,
   },
   keepEditingText: {
-    // Typography
     color: WHITE,
     textAlign: "center",
     fontFamily: "Inter_600SemiBold",
@@ -487,20 +468,17 @@ const styles = StyleSheet.create({
     lineHeight: 20,
   },
   discardButton: {
-    // Layout
     height: 48,
     paddingVertical: 14,
     paddingHorizontal: 20,
     justifyContent: "center",
     alignItems: "center",
     alignSelf: "stretch",
-    // Style
     borderRadius: 12,
     borderWidth: 1.5,
     borderColor: ORANGE,
   },
   discardText: {
-    // Typography
     color: ORANGE,
     textAlign: "center",
     fontFamily: "Inter_600SemiBold",

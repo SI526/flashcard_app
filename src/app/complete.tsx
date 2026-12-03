@@ -18,11 +18,18 @@ export default function Complete() {
   // The deck id comes from study.tsx, so this page knows which deck was finished.
   // `lastCardId` is the card answered last in the study session.
   // `mode` is "starred" after a "Study starred" session.
-  const { id, lastCardId, mode } = useLocalSearchParams<{
+  // `community` is "1" after "Study this set" on someone else's deck, which isn't
+  // in the user's decks; `total` is then its number of cards.
+  const { id, lastCardId, mode, community, total: totalParam } = useLocalSearchParams<{
     id: string;
     lastCardId?: string;
     mode?: string;
+    community?: string;
+    total?: string;
   }>();
+  const isCommunity = community === "1";
+  // Passed along so the next session also studies the community deck.
+  const communityParams = isCommunity ? { community: "1" } : {};
   const { getDeck, updateStatus } = useDecks();
   const deck = getDeck(id);
   const insets = useSafeAreaInsets();
@@ -34,9 +41,10 @@ export default function Complete() {
   // Replacing this page with a new Study screen starts the session over from card 1.
   // Passing the same id keeps the same deck; `restarted` shows "Session restarted".
   // Restarting also sets the deck back to "Not started" until the first card is flipped.
+  // (Someone else's deck has no status to reset.)
   function restart() {
-    updateStatus(id, "not_started").catch(() => {});
-    router.replace({ pathname: "/study", params: { id, restarted: "1" } });
+    if (!isCommunity) updateStatus(id, "not_started").catch(() => {});
+    router.replace({ pathname: "/study", params: { id, restarted: "1", ...communityParams } });
   }
 
   // Reopens Study on the last card answered, with the other cards still done.
@@ -44,13 +52,15 @@ export default function Complete() {
   function backToLastQuestion() {
     router.replace({
       pathname: "/study",
-      params: lastCardId ? { id, lastCardId } : { id },
+      params: lastCardId ? { id, lastCardId, ...communityParams } : { id, ...communityParams },
     });
   }
 
   // Closes this page and goes to Your Library (instead of stacking a new one on top).
+  // After someone else's deck, it goes back to that deck's Community preview.
   function exit() {
-    router.dismissTo("/library");
+    if (isCommunity) router.dismissTo({ pathname: "/communityDeck", params: { id } });
+    else router.dismissTo("/library");
   }
 
   // A new starred session, with whichever cards are starred now.
@@ -63,9 +73,9 @@ export default function Complete() {
     router.dismissTo({ pathname: "/preview", params: { id } });
   }
 
-  if (!deck) return <Text>Deck not found</Text>;
+  if (!deck && !isCommunity) return <Text>Deck not found</Text>;
 
-  if (mode === "starred") {
+  if (deck && mode === "starred") {
     const starredCount = deck.cards.filter((card) => card.starred).length;
     return (
       <PageBackground>
@@ -125,7 +135,7 @@ export default function Complete() {
   }
 
   // A session only ends once every card is marked known.
-  const total = deck.cards.length;
+  const total = deck ? deck.cards.length : Number(totalParam ?? 0);
   const known = total;
 
   return (
@@ -187,7 +197,10 @@ export default function Complete() {
               You finished all {total} {total === 1 ? "card" : "cards"}
             </Text>
             <Text style={styles.text}>
-              Your progress is saved. Take a moment to enjoy the win.
+              {/* Nothing is saved for someone else's deck */}
+              {isCommunity
+                ? "Take a moment to enjoy the win."
+                : "Your progress is saved. Take a moment to enjoy the win."}
             </Text>
 
             <View
