@@ -231,6 +231,32 @@ export default function ImportDeckSheet({
               space on each side between the term and its definition.
             </Text>
 
+            {/* Preview: every card found in the file, so the user can check them
+                before importing. Scrolls on its own when there are many. */}
+            {found > 0 && picked && (
+              <>
+                <Text role="heading" style={styles.formatTitle}>
+                  Preview
+                </Text>
+                <ScrollView
+                  style={styles.previewBox}
+                  contentContainerStyle={styles.previewList}
+                  nestedScrollEnabled // lets it scroll inside the sheet on Android
+                  accessibilityLabel={`Preview of ${found} ${found === 1 ? "flashcard" : "flashcards"}`}
+                >
+                  {picked.result.cards.map((card, index) => (
+                    <View key={index} style={styles.previewCard}>
+                      <Text style={styles.previewNumber}>{index + 1}</Text>
+                      <View style={styles.previewText}>
+                        <Text style={styles.previewTerm}>{card.term}</Text>
+                        <Text style={styles.previewDefinition}>{card.answer}</Text>
+                      </View>
+                    </View>
+                  ))}
+                </ScrollView>
+              </>
+            )}
+
             <Pressable
               role="button"
               disabled={!picked || reading}
@@ -397,6 +423,55 @@ const styles = StyleSheet.create({
   },
   formatExampleLine: {
     paddingLeft: 4, // the numbered lines sit slightly in from "Example:"
+  },
+  // The preview's box: same border and fill as the example box. About 3 cards
+  // tall, then it scrolls, so the Import button stays close by.
+  previewBox: {
+    alignSelf: "stretch",
+    maxHeight: 264,
+    borderRadius: 12,
+    borderWidth: 1.5,
+    borderColor: ORANGE_100,
+    backgroundColor: "#F9FAFB",
+  },
+  previewList: {
+    gap: 8,
+    padding: 10.5, // 12, minus the 1.5 border
+  },
+  // One card: its number, then the term with the definition under it
+  previewCard: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 12,
+    paddingVertical: 10.5,
+    paddingHorizontal: 12.5,
+    borderRadius: 8,
+    borderWidth: 1.5,
+    borderColor: ORANGE_100,
+    backgroundColor: WHITE,
+  },
+  previewNumber: {
+    minWidth: 16,
+    color: ORANGE,
+    fontFamily: "Inter_600SemiBold",
+    fontSize: 14,
+    lineHeight: 20,
+  },
+  previewText: {
+    flex: 1,
+    gap: 2,
+  },
+  previewTerm: {
+    color: TEXT_BLACK,
+    fontFamily: "Inter_600SemiBold",
+    fontSize: 14,
+    lineHeight: 20,
+  },
+  previewDefinition: {
+    color: GREY_500,
+    fontFamily: "Inter_400Regular",
+    fontSize: 14,
+    lineHeight: 20,
   },
   // Bottom button: grey until a file with flashcards is read, then orange
   importButton: {
