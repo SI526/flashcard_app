@@ -1,7 +1,7 @@
 import { supabase } from "@/lib/supabase";
 import { useDecks } from "@/store/decks";
 import { useFocusEffect } from "expo-router";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 // Public decks from every user (including your own public ones), for the Community tab.
 export type CommunityDeck = {
@@ -140,6 +140,33 @@ export function useCommunityDeck(deckId: string) {
   useFocusEffect(load);
 
   return { deck, isLoading };
+}
+
+// For a deck copied from Community: the username of whoever made the original
+// set, or "Hopper" if they haven't picked one or the set is no longer public.
+// Empty while it loads.
+export function useDeckCreator(communityDeckId: string | null) {
+  const [found, setFound] = useState<{ deckId: string; name: string } | null>(null);
+
+  useEffect(() => {
+    if (communityDeckId === null) return;
+    let cancelled = false;
+    supabase
+      .from("decks")
+      .select("user_id")
+      .eq("id", communityDeckId)
+      .maybeSingle()
+      .then(async ({ data }) => {
+        const ownerId = data?.user_id as string | undefined;
+        const name = ownerId ? (await loadNames([ownerId])).get(ownerId) : undefined;
+        if (!cancelled) setFound({ deckId: communityDeckId, name: name ?? "Hopper" });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [communityDeckId]);
+
+  return found && found.deckId === communityDeckId ? found.name : "";
 }
 
 export const SET_UNAVAILABLE = "This flashcard set is no longer available.";

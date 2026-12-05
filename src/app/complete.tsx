@@ -10,11 +10,11 @@ import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 
-// Figma: 50 from the top of the screen. On phones with a taller status bar, it
+// 50 from the top of the screen. On phones with a taller status bar, it
 // moves down just enough to stay clear of the clock and battery.
 const SCREEN_TOP = 50;
 
-// Score box colors (Sprint 4 mockup: "Completed Deck" screenshots).
+// Score box colors.
 const KNOWN_GREEN = "#34A853";
 const KNOWN_BACKGROUND = "#EAF6EC";
 const LEARNING_BACKGROUND = "#FDECEC";
@@ -359,7 +359,7 @@ export default function Complete() {
 
 const styles = StyleSheet.create({
   screen: {
-    // Layout (Figma: padding 50 24 0 24, gap 36). The top 50 is set in the
+    // Layout: padding 50 24 0 24, gap 36. The top 50 is set in the
     // component (screenTop) so it can stay clear of the status bar.
     flex: 1,
     paddingHorizontal: 24,
@@ -583,7 +583,7 @@ const styles = StyleSheet.create({
   // middleContent: {
   //   // Layout
   //   width: "100%",
-  //   maxWidth: 342, // Figma's 342, but can shrink on narrow phones
+  //   maxWidth: 342, // can shrink on narrow phones
   //   alignItems: "center",
   //   gap: 48,
   // },
@@ -617,7 +617,7 @@ const styles = StyleSheet.create({
   //   backgroundColor: ORANGE,
   // },
   // completeTitle: {
-  //   // Typography (Figma Text Font/H4)
+  //   // Typography (Text Font/H4)
   //   color: TEXT_BLACK,
   //   textAlign: "center",
   //   fontFamily: "Inter_600SemiBold",

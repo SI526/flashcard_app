@@ -180,7 +180,7 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     borderWidth: 1,
     borderColor: "#E5E7EA", // Grey-200
-    backgroundColor: "#F9FAFB", // Grey-50, like the mockup
+    backgroundColor: "#F9FAFB", // Grey-50
     boxShadow: "0 8px 32px 0 rgba(19, 25, 39, 0.19)",
   },
   textGroup: {
@@ -277,7 +277,7 @@ const styles = StyleSheet.create({
   // Red "Delete Reminder" text under the buttons
   deleteLink: {
     alignSelf: "center",
-    marginTop: -8, // sits a bit closer to the buttons, like the mockup
+    marginTop: -8, // sits a bit closer to the buttons
   },
   deleteLinkText: {
     color: ERROR_RED,

@@ -99,7 +99,7 @@ const styles = StyleSheet.create({
     // Layout
     flexGrow: 1,
     paddingHorizontal: 24,
-    paddingTop: 16, // the navigation header already fills most of Figma's 84
+    paddingTop: 16, // the navigation header already fills most of the 84
     paddingBottom: 84,
     gap: 24,
   },

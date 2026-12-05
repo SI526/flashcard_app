@@ -253,7 +253,7 @@ const styles = StyleSheet.create({
   pressed: {
     opacity: 0.7,
   },
-  // "TERM" / "DEFINITION" in the top-left corner (Sprint 3 mockup).
+  // "TERM" / "DEFINITION" in the top-left corner.
   sideLabel: {
     position: "absolute",
     top: 20,

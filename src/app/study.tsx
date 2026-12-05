@@ -6,10 +6,13 @@ import CelebrationToast from "@/components/CelebrationToast";
 import Flashcard, { type FlashcardHandle } from "@/components/Flashcard";
 import { GearIcon } from "@/components/Icons";
 import PageBackground from "@/components/PageBackground";
+import HighFivePopup from "@/components/HighFivePopup";
 import StudySettings from "@/components/StudySettings";
+import { FeedBar, FeedPanel } from "@/components/TheFeed";
 import { useBreakReminders } from "@/hooks/useBreakReminders";
 import { useCardOrientation } from "@/hooks/useCardOrientation";
 import { useCommunityDeck } from "@/hooks/useCommunityDecks";
+import { useHighFivePopups } from "@/hooks/useFeed";
 import { useStudyTimer } from "@/hooks/useStudyTimer";
 import { STAR_ERROR, useStarToggle } from "@/hooks/useStarToggle";
 import { type Card, type Deck, useDecks } from "@/store/decks";
@@ -75,7 +78,7 @@ function see(seen: string[], remaining: string[]): string[] {
   return current === undefined || seen.includes(current) ? seen : [...seen, current];
 }
 
-// Colors for "Still learning" and "Know", from the Sprint 3 mockup.
+// Colors for "Still learning" and "Know".
 const LEARNING_COLOR = "#832523";
 const KNOWN_COLOR = "#256533";
 
@@ -334,7 +337,7 @@ function StudySession({ communityDeck }: { communityDeck?: Deck }) {
   // Someone else's deck: nothing about it can be changed or saved.
   const readOnly = communityDeck !== undefined;
   const insets = useSafeAreaInsets();
-  // Figma: 50 from the top of the screen. On phones with a taller status bar, it
+  // 50 from the top of the screen. On phones with a taller status bar, it
   // moves down just enough to stay clear of the clock and battery.
   const screenTop = { paddingTop: Math.max(50, insets.top) };
   const { toggle: toggleStar, failed: starFailed } = useStarToggle(id);
@@ -464,6 +467,14 @@ function StudySession({ communityDeck }: { communityDeck?: Deck }) {
     const timeout = setTimeout(() => setMilestone(null), MILESTONE_MS);
     return () => clearTimeout(timeout);
   }, [milestone]);
+
+  // The Feed panel is open. Opening it doesn't pause studying, so others still
+  // see this user as studying while they look.
+  const [feedOpen, setFeedOpen] = useState(false);
+  // Where The Feed button's top was when it opened The Feed, so the panel covers it.
+  const [feedButtonTop, setFeedButtonTop] = useState<number | null>(null);
+  // The high five pop-up to show (high fives close together are grouped), or null.
+  const highFive = useHighFivePopups();
 
   const cards = deck?.cards ?? [];
   const total = sessionCardIds.length;
@@ -936,6 +947,16 @@ function StudySession({ communityDeck }: { communityDeck?: Deck }) {
             />
           </View>
 
+          {/* The Feed button, under the study buttons (hidden while editing a card) */}
+          {!editing && (
+            <FeedBar
+              onOpen={(buttonTop) => {
+                setFeedButtonTop(buttonTop);
+                setFeedOpen(true);
+              }}
+            />
+          )}
+
           {starFailed && (
             <Text role="alert" style={styles.errorText}>
               {STAR_ERROR}
@@ -969,6 +990,16 @@ function StudySession({ communityDeck }: { communityDeck?: Deck }) {
           onDismiss={endBreak}
         />
       </SafeAreaView>
+
+      {/* The Feed panel, over the whole study screen */}
+      <FeedPanel
+        visible={feedOpen}
+        coverFrom={feedButtonTop}
+        onClose={() => setFeedOpen(false)}
+      />
+
+      {/* A high five received, shown on top of everything, even The Feed */}
+      {highFive && <HighFivePopup key={highFive.id} senders={highFive.senders} />}
     </PageBackground>
   );
 }
@@ -1402,7 +1433,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   screen: {
-    // Layout (Figma: padding 50 24 0 24, gap 36). The top 50 is set in the
+    // Layout: padding 50 24 0 24, gap 36. The top 50 is set in the
     // component (screenTop) so it can stay clear of the status bar.
     flex: 1,
     paddingHorizontal: 24,
@@ -1523,7 +1554,7 @@ const styles = StyleSheet.create({
     width: "100%",
     height: 8,
     borderRadius: 999,
-    backgroundColor: "#FFD3B3", // light peach (Sprint 3 mockup)
+    backgroundColor: "#FFD3B3", // light peach
     overflow: "hidden",
   },
   progressFill: {

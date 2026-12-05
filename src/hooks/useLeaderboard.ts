@@ -13,21 +13,24 @@ export type LeaderboardEntry = {
 
 export const LEADERBOARD_LOAD_ERROR = "We couldn’t load the leaderboard. Please try again.";
 
-// This week, Monday to Sunday, on this device's calendar.
-//   start: "2026-11-16" (sent to Supabase)
-//   label: "Nov 16–22", or "Nov 30–Dec 6" across months
+// This week, Sunday to Saturday (like the streak's Weekly activity), on this
+// device's calendar.
+//   start: "2026-11-15" (sent to Supabase)
+//   label: "Nov 15–21", or "Nov 29–Dec 5" across months
 export function thisWeek(today = new Date()) {
-  const monday = new Date(today);
-  monday.setDate(today.getDate() - ((today.getDay() + 6) % 7)); // getDay: Sunday is 0
-  const sunday = new Date(monday);
-  sunday.setDate(monday.getDate() + 6);
+  const sunday = new Date(today);
+  sunday.setDate(today.getDate() - today.getDay()); // getDay: Sunday is 0
+  const saturday = new Date(sunday);
+  saturday.setDate(sunday.getDate() + 6);
   const pad = (n: number) => String(n).padStart(2, "0");
   const month = (date: Date) => date.toLocaleDateString("en-US", { month: "short" });
   const end =
-    month(sunday) === month(monday) ? sunday.getDate() : `${month(sunday)} ${sunday.getDate()}`;
+    month(saturday) === month(sunday)
+      ? saturday.getDate()
+      : `${month(saturday)} ${saturday.getDate()}`;
   return {
-    start: `${monday.getFullYear()}-${pad(monday.getMonth() + 1)}-${pad(monday.getDate())}`,
-    label: `${month(monday)} ${monday.getDate()}–${end}`,
+    start: `${sunday.getFullYear()}-${pad(sunday.getMonth() + 1)}-${pad(sunday.getDate())}`,
+    label: `${month(sunday)} ${sunday.getDate()}–${end}`,
   };
 }
 

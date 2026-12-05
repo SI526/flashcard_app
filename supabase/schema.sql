@@ -151,8 +151,6 @@ alter table public.decks add column if not exists published_at timestamptz;
 alter table public.decks add column if not exists copied_from uuid
   references public.decks (id) on delete set null;
 
--- Display names, so Community can show "Name of card owner".
--- (Names in the login data are private, so other users can't read them.)
 create table if not exists public.profiles (
   id   uuid primary key references auth.users (id) on delete cascade,
   name text not null default ''
@@ -160,7 +158,6 @@ create table if not exists public.profiles (
 grant select, insert, update on public.profiles to authenticated;
 alter table public.profiles enable row level security;
 
--- Any logged-in user can read names; you can only add or change your own.
 drop policy if exists "Logged-in users can read names" on public.profiles;
 create policy "Logged-in users can read names"
   on public.profiles for select to authenticated using (true);
@@ -210,8 +207,8 @@ create policy "Logged-in users can read cards in public decks"
   using (exists (select 1 from public.decks
                  where decks.id = cards.deck_id and decks.is_public));
 
--- Username: the public name other users see on Community and the Leaderboard
--- (falls back to the full name until one is chosen). 3–20 letters, numbers or
+-- Username: the public name other users see on Community, the Leaderboard and
+-- The Feed ("Hopper" until one is chosen). 3–20 letters, numbers or
 -- underscores, and no two people can have the same one (ignoring upper/lower case).
 alter table public.profiles add column if not exists username text;
 alter table public.profiles drop constraint if exists profiles_username_format;
@@ -219,6 +216,12 @@ alter table public.profiles add constraint profiles_username_format
   check (username ~ '^[A-Za-z0-9_]{3,20}$');
 create unique index if not exists profiles_username_unique
   on public.profiles (lower(username));
+
+-- Privacy: other users may read only a profile's id and username, never the
+-- full name. (The app gets your own name from your login, not this table.)
+-- Adding and changing your own profile still works as before.
+revoke select on public.profiles from authenticated;
+grant select (id, username) on public.profiles to authenticated;
 
 -- "Is this username free?" for the Create your username page, which people see
 -- before they have an account (so logged-out visitors can call it too). It only
@@ -276,23 +279,169 @@ $$;
 revoke execute on function public.add_study_minute(date) from public, anon;
 grant execute on function public.add_study_minute(date) to authenticated;
 
--- Everyone's total minutes for the week starting on `week_start` (a Monday),
+-- Everyone's total minutes for the week starting on `week_start` (a Sunday),
 -- most minutes first. Only people with at least 1 minute are listed. Returns
--- names (the username, or the full name if they haven't picked one) and totals
--- only, never the daily rows.
+-- usernames (empty if they haven't picked one; the app shows "Hopper") and
+-- totals only, never full names or the daily rows.
 create or replace function public.weekly_leaderboard(week_start date)
 returns table (user_id uuid, name text, minutes integer)
 language sql stable security definer set search_path = '' as $$
-  select m.user_id, coalesce(p.username, p.name, ''), sum(m.minutes)::integer
+  select m.user_id, coalesce(p.username, ''), sum(m.minutes)::integer
   from public.study_minutes m
   left join public.profiles p on p.id = m.user_id
   where m.day between week_start and week_start + 6
-  group by m.user_id, p.username, p.name
+  group by m.user_id, p.username
   having sum(m.minutes) > 0
   order by 3 desc, 2;
 $$;
 revoke execute on function public.weekly_leaderboard(date) from public, anon;
 grant execute on function public.weekly_leaderboard(date) to authenticated;
+
+-- ─── Active Hoppers: who is studying right now ──────────────────────────
+
+-- One row per user while they're actively studying flashcards. The app checks
+-- in about every 10 seconds (updating last_seen) and deletes the row when they
+-- pause, go idle or leave. If the app closes without saying so, the row just
+-- gets old and stops counting after 30 seconds.
+create table if not exists public.studying_now (
+  user_id   uuid primary key default auth.uid() references auth.users (id) on delete cascade,
+  last_seen timestamptz not null default now()
+);
+-- No table access for anyone: the app only goes through the functions below.
+alter table public.studying_now enable row level security;
+
+-- Marks the logged-in user as studying (true) or not (false).
+create or replace function public.set_studying(is_studying boolean)
+returns void language plpgsql security definer set search_path = '' as $$
+begin
+  if auth.uid() is null then
+    raise exception 'Not logged in';
+  end if;
+  if is_studying then
+    insert into public.studying_now (user_id, last_seen)
+    values (auth.uid(), now())
+    on conflict (user_id) do update set last_seen = now();
+  else
+    delete from public.studying_now where user_id = auth.uid();
+  end if;
+  -- Tidy up rows left behind by apps that closed without saying so.
+  delete from public.studying_now where last_seen < now() - interval '1 day';
+end;
+$$;
+revoke execute on function public.set_studying(boolean) from public, anon;
+grant execute on function public.set_studying(boolean) to authenticated;
+
+-- "30 Active Hoppers": how many users checked in during the last 30 seconds.
+-- Only the number, never who. Each user counts once, on any number of devices.
+create or replace function public.active_hoppers()
+returns integer language sql stable security definer set search_path = '' as $$
+  select count(*)::integer from public.studying_now
+  where last_seen > now() - interval '30 seconds';
+$$;
+revoke execute on function public.active_hoppers() from public, anon;
+grant execute on function public.active_hoppers() to authenticated;
+
+-- ─── The Feed: who's studying, and high fives ───────────────────────────
+
+-- The other users studying right now (checked in during the last 30 seconds),
+-- for The Feed: only their id and username, never a full name. Leaves out you
+-- and anyone without a username.
+create or replace function public.studying_hoppers()
+returns table (user_id uuid, username text)
+language sql stable security definer set search_path = '' as $$
+  select s.user_id, p.username
+  from public.studying_now s
+  join public.profiles p on p.id = s.user_id
+  where s.last_seen > now() - interval '30 seconds'
+    and s.user_id <> auth.uid()
+    and p.username is not null
+  order by s.last_seen desc
+  limit 50;
+$$;
+revoke execute on function public.studying_hoppers() from public, anon;
+grant execute on function public.studying_hoppers() to authenticated;
+
+-- One row per high five. `sender_username` is saved with it, so the pop-up can
+-- say who sent it without looking anything else up. Rows are deleted after a day.
+create table if not exists public.high_fives (
+  id              bigint generated always as identity primary key,
+  sender_id       uuid not null references auth.users (id) on delete cascade,
+  recipient_id    uuid not null references auth.users (id) on delete cascade,
+  sender_username text not null,
+  created_at      timestamptz not null default now()
+);
+create index if not exists high_fives_recipient on public.high_fives (recipient_id, created_at);
+create index if not exists high_fives_sender on public.high_fives (sender_id, created_at);
+-- You can only read high fives sent to you. Sending only goes through
+-- send_high_five() below, never straight into the table.
+grant select on public.high_fives to authenticated;
+alter table public.high_fives enable row level security;
+drop policy if exists "Users read high fives sent to them" on public.high_fives;
+create policy "Users read high fives sent to them"
+  on public.high_fives for select to authenticated
+  using (recipient_id = (select auth.uid()));
+
+-- Sends a high five. Only to someone else who is studying right now, at most
+-- once every 15 minutes to the same person (so nobody's studying keeps getting
+-- interrupted), and at most 20 a minute in all. "Too soon" says how many
+-- minutes are left, so the app can tell the sender.
+create or replace function public.send_high_five(recipient uuid)
+returns void language plpgsql security definer set search_path = '' as $$
+declare
+  me uuid := auth.uid();
+  last_sent timestamptz;
+begin
+  if me is null then
+    raise exception 'Not logged in';
+  end if;
+  if recipient = me then
+    raise exception 'You can''t high five yourself';
+  end if;
+  if not exists (
+    select 1 from public.studying_now
+    where user_id = recipient and last_seen > now() - interval '30 seconds'
+  ) then
+    raise exception 'Not studying';
+  end if;
+  select max(created_at) into last_sent
+  from public.high_fives
+  where sender_id = me and recipient_id = recipient
+    and created_at > now() - interval '15 minutes';
+  if last_sent is not null then
+    raise exception 'Too soon: % min',
+      ceil(extract(epoch from (last_sent + interval '15 minutes' - now())) / 60)::integer;
+  end if;
+  if (
+    select count(*) from public.high_fives
+    where sender_id = me and created_at > now() - interval '1 minute'
+  ) >= 20 then
+    raise exception 'Too many';
+  end if;
+  insert into public.high_fives (sender_id, recipient_id, sender_username)
+  values (
+    me,
+    recipient,
+    coalesce((select username from public.profiles where id = me), 'A Hopper')
+  );
+  delete from public.high_fives where created_at < now() - interval '1 day';
+end;
+$$;
+revoke execute on function public.send_high_five(uuid) from public, anon;
+grant execute on function public.send_high_five(uuid) to authenticated;
+
+-- Deliver new high fives to the recipient's app the moment they're sent
+-- (Supabase Realtime). Realtime follows the policy above, so each user only
+-- ever receives their own.
+do $$
+begin
+  if not exists (
+    select 1 from pg_publication_tables
+    where pubname = 'supabase_realtime'
+      and schemaname = 'public' and tablename = 'high_fives'
+  ) then
+    alter publication supabase_realtime add table public.high_fives;
+  end if;
+end $$;
 
 -- Tell Supabase's API to pick up the new tables right away
 -- (otherwise the app can say "Could not find the table").

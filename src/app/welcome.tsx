@@ -6,8 +6,7 @@ import { Pressable, ScrollView, StyleSheet, Text } from "react-native";
 
 export default function Welcome({}) {
     return (
-      // Figma: linear-gradient(0deg, #FFE1CB 0%, rgba(255, 225, 203, 0.00) 119.4%), #FFFAF6
-      <PageBackground variant="linear">
+      <PageBackground>
           <ScrollView contentContainerStyle={styles.container}>
           <Text style={styles.appTitle}>Welcome to{"\n"}BrainHop</Text>
           <Pressable style={styles.loginButton} onPress={() => router.push("/login")}>

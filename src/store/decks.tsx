@@ -37,7 +37,10 @@ type DeckStore = {
     copiedFrom?: string | null,
   ) => Promise<string>;
   getDeck: (id: string) => Deck | undefined;
-  updateDeck: (deckId: string, changes: { title: string; description: string }) => Promise<void>;
+  updateDeck: (
+    deckId: string,
+    changes: { title: string; description: string; tags?: string[] },
+  ) => Promise<void>;
   updateStatus: (deckId: string, status: DeckStatus) => Promise<void>;
   updateVisibility: (deckId: string, isPublic: boolean) => Promise<void>;
   deleteDeck: (deckId: string) => Promise<void>;
@@ -195,7 +198,11 @@ export function DeckProvider({ children }: { children: ReactNode }) {
     );
   }
 
-  async function updateDeck(deckId: string, changes: { title: string; description: string }) {
+  // Edit deck's title, description and (optionally) tags.
+  async function updateDeck(
+    deckId: string,
+    changes: { title: string; description: string; tags?: string[] },
+  ) {
     const { error } = await supabase.from("decks").update(changes).eq("id", deckId);
     if (error) throw new Error(error.message);
     setDecks((previousDecks) =>

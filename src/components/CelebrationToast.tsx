@@ -1,6 +1,12 @@
 import { Image } from "expo-image";
 import { useEffect } from "react";
-import { AccessibilityInfo, Platform, StyleSheet, Text, View } from "react-native";
+import {
+  AccessibilityInfo,
+  Platform,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, {
   Easing,
@@ -68,20 +74,31 @@ export default function CelebrationToast({
   const dragY = useSharedValue(0);
 
   useEffect(() => {
-    if (Platform.OS !== "web") AccessibilityInfo.announceForAccessibility(message);
+    if (Platform.OS !== "web")
+      AccessibilityInfo.announceForAccessibility(message);
   }, [message]);
 
   useEffect(() => {
     if (reduceMotion) return;
-    shown.set(withTiming(1, { duration: 260, easing: Easing.out(Easing.ease) }));
+    shown.set(
+      withTiming(1, { duration: 260, easing: Easing.out(Easing.ease) }),
+    );
     hop.set(
       withRepeat(
-        withTiming(1, { duration: HOP_MS / 2, easing: Easing.inOut(Easing.ease) }),
+        withTiming(1, {
+          duration: HOP_MS / 2,
+          easing: Easing.inOut(Easing.ease),
+        }),
         -1,
         true,
       ),
     );
-    fall.set(withRepeat(withTiming(1, { duration: CONFETTI_MS, easing: Easing.linear }), -1));
+    fall.set(
+      withRepeat(
+        withTiming(1, { duration: CONFETTI_MS, easing: Easing.linear }),
+        -1,
+      ),
+    );
   }, [reduceMotion, shown, hop, fall]);
 
   // Swipe up to close (milestones): it follows the finger up only, then slides
@@ -149,13 +166,22 @@ export default function CelebrationToast({
       <Animated.View
         role="status"
         aria-live="polite"
-        accessibilityActions={onDismiss ? [{ name: "escape" }, { name: "activate", label: "Dismiss" }] : undefined}
+        accessibilityActions={
+          onDismiss
+            ? [{ name: "escape" }, { name: "activate", label: "Dismiss" }]
+            : undefined
+        }
         onAccessibilityAction={onDismiss}
         style={[styles.toast, compact && styles.toastCompact, toastStyle]}
       >
         <View style={styles.confetti} aria-hidden pointerEvents="none">
           {CONFETTI.map((piece, index) => (
-            <ConfettiPiece key={index} piece={piece} fall={fall} still={reduceMotion} />
+            <ConfettiPiece
+              key={index}
+              piece={piece}
+              fall={fall}
+              still={reduceMotion}
+            />
           ))}
         </View>
         <Animated.View style={mascotStyle}>
@@ -168,7 +194,9 @@ export default function CelebrationToast({
         </Animated.View>
         <View style={styles.copy}>
           <Text style={styles.message}>{message}</Text>
-          {onDismiss && !swipeUp && <Text style={styles.dismissHint}>Swipe to dismiss</Text>}
+          {onDismiss && !swipeUp && (
+            <Text style={styles.dismissHint}>Swipe to dismiss</Text>
+          )}
         </View>
       </Animated.View>
     </GestureDetector>
@@ -201,7 +229,11 @@ function ConfettiPiece({
   });
   return (
     <Animated.View
-      style={[styles.piece, { left: `${piece.left}%`, backgroundColor: piece.color }, style]}
+      style={[
+        styles.piece,
+        { left: `${piece.left}%`, backgroundColor: piece.color },
+        style,
+      ]}
     />
   );
 }

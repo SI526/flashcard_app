@@ -180,7 +180,6 @@ function Segment({
   );
 }
 
-// Sprint 4 mockup (assets/sprint4_screenshots)
 const styles = StyleSheet.create({
   overlay: {
     flex: 1,

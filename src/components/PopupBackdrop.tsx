@@ -7,7 +7,7 @@ import { StyleSheet, View } from "react-native";
 export default function PopupBackdrop() {
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="none">
-      {/* intensity 10 is Figma's blur(2px) */}
+      {/* intensity 10 = a 2px blur */}
       <BlurView intensity={10} tint="dark" style={StyleSheet.absoluteFill} />
       <View style={[StyleSheet.absoluteFill, styles.dim]} />
     </View>

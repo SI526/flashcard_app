@@ -300,7 +300,7 @@ const styles = StyleSheet.create({
   // Same look as Create New Deck's Import Study Deck button
   uploadButton: {
     flexDirection: "row",
-    minHeight: 40, // 40 in the design; grows instead of cutting off larger text
+    minHeight: 40, // grows instead of cutting off larger text
     paddingVertical: 12,
     paddingHorizontal: 16,
     justifyContent: "center",
@@ -358,13 +358,13 @@ const styles = StyleSheet.create({
   },
   // "How to Format Your File for Accuracy"
   formatTitle: {
-    marginTop: 16, // the mockup has a bigger break before this section
+    marginTop: 16, // a bigger break before this section
     color: TEXT_BLACK,
     fontFamily: "Inter_700Bold",
     fontSize: 16,
     lineHeight: 20,
   },
-  // The example box. 120 tall in the design (its text needs 96); minHeight so
+  // The example box. 120 tall (its text needs 96); minHeight so
   // larger text sizes make it taller instead of cutting the text off.
   formatBox: {
     minHeight: 120,

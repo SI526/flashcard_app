@@ -30,8 +30,8 @@ export default function StatusBadge({ status }: { status: DeckStatus }) {
 const styles = StyleSheet.create({
   statusBadge: {
     // Layout
-    paddingVertical: 6,
-    paddingHorizontal: 12, // wider than Figma's 6 to match the mockup's pill shape
+    paddingVertical: 7,
+    paddingHorizontal: 13,
     justifyContent: "center",
     alignItems: "center",
     // Style
@@ -41,7 +41,7 @@ const styles = StyleSheet.create({
     // Typography (Button Font/Tiny); the color comes from STATUS_BADGES
     textAlign: "center",
     fontFamily: "Inter_600SemiBold",
-    fontSize: 10,
-    lineHeight: 12,
+    fontSize: 11,
+    lineHeight: 14,
   },
 });

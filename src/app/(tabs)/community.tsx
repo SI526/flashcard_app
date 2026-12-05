@@ -26,7 +26,7 @@ import {
   View,
 } from "react-native";
 
-// Lighter orange of the "+" button in the mockup.
+// Lighter orange of the "+" button.
 const ADD_ORANGE = "#F7821B";
 const GREY_500 = "#6D717F";
 

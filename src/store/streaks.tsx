@@ -24,7 +24,7 @@ type StreakStore = {
   currentStreak: number;
   longestStreak: number;
   state: StreakState;
-  week: WeekDay[]; // this week, Monday to Sunday
+  week: WeekDay[]; // this week, Sunday to Saturday
   recordStudyDay: () => Promise<void>;
 };
 
@@ -63,7 +63,7 @@ function longLabel(date: string): string {
   }).format(new Date(`${date}T00:00:00Z`));
 }
 
-const WEEK_LETTERS = ["M", "T", "W", "T", "F", "S", "S"];
+const WEEK_LETTERS = ["S", "M", "T", "W", "T", "F", "S"];
 
 // ─── Streak math ────────────────────────────────────────────────────────
 
@@ -133,11 +133,11 @@ export function StreakProvider({ children }: { children: ReactNode }) {
   // Every study day stays saved, so the record never goes down.
   const longestStreak = longestRun(days);
 
-  // This week, Monday to Sunday. getUTCDay: 0 = Sunday … 6 = Saturday.
-  const daysSinceMonday = (new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7;
-  const monday = addDays(today, -daysSinceMonday);
+  // This week, Sunday to Saturday. getUTCDay: 0 = Sunday … 6 = Saturday.
+  const daysSinceSunday = new Date(`${today}T00:00:00Z`).getUTCDay();
+  const sunday = addDays(today, -daysSinceSunday);
   const week: WeekDay[] = WEEK_LETTERS.map((letter, index) => {
-    const date = addDays(monday, index);
+    const date = addDays(sunday, index);
     return {
       date,
       letter,

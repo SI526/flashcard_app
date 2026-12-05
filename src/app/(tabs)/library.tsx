@@ -72,7 +72,11 @@ export default function LibraryScreen() {
               <View style={styles.deckInfo}>
                 <View style={styles.deckHeading}>
                   <Text style={styles.deckDate}>{monthYear(deck.createdAt)}</Text>
-                  <Text style={styles.deckTitle}>{deck.title}</Text>
+                  {/* Up to 2 lines, then "…"; Deck Preview shows the full title.
+                      Screen readers still read all of it. */}
+                  <Text style={styles.deckTitle} numberOfLines={2} ellipsizeMode="tail">
+                    {deck.title}
+                  </Text>
                 </View>
                 <View style={styles.deckDetails}>
                   <Text style={styles.deckDetail}>{deck.description}</Text>
@@ -160,7 +164,7 @@ const styles = StyleSheet.create({
     alignSelf: "stretch",
     padding: 20,
     justifyContent: "center",
-    gap: 10,
+    gap: 16, // space between a long, wrapped title and the badge
     borderRadius: 8,
     borderWidth: 1,
     borderColor: ORANGE_100,

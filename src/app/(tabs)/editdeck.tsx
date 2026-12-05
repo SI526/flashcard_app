@@ -1,6 +1,7 @@
 import {
   AddIcon,
   CheckLargeIcon,
+  CloseIcon,
   CloseLargeIcon,
   RadioIcon,
   TrashIcon,
@@ -37,6 +38,10 @@ export default function EditDeck() {
   const [title, setTitle] = useState(deck?.title ?? "");
   const [description, setDescription] = useState(deck?.description ?? "");
   const [isPublic, setIsPublic] = useState(deck?.isPublic ?? false);
+  // Subject or topic tags (like Create New Deck). `tagInput` is what's being
+  // typed in the tag box; pressing return turns it into a tag chip.
+  const [deckTags, setDeckTags] = useState<string[]>(deck?.tags ?? []);
+  const [tagInput, setTagInput] = useState("");
   const [cards, setCards] = useState<Card[]>(deck?.cards ?? []);
   const [loadedId, setLoadedId] = useState(id);
   const [loadedDeck, setLoadedDeck] = useState(deck);
@@ -47,7 +52,9 @@ export default function EditDeck() {
   const [isSaving, setIsSaving] = useState(false);
   const [confirmingCancel, setConfirmingCancel] = useState(false);
   // Which box is being typed in, for the orange border (like Create New Deck).
-  const [focusedField, setFocusedField] = useState<"title" | "description" | null>(null);
+  const [focusedField, setFocusedField] = useState<"title" | "description" | "tag" | null>(
+    null,
+  );
   // Content has scrolled under the top bar, which then shows its shadow.
   const [scrolled, setScrolled] = useState(false);
   // A tab tapped while there are unsaved edits: the tab switch to finish if they
@@ -63,17 +70,46 @@ export default function EditDeck() {
     setTitle(deck?.title ?? "");
     setDescription(deck?.description ?? "");
     setIsPublic(deck?.isPublic ?? false);
+    setDeckTags(deck?.tags ?? []);
+    setTagInput("");
     setCards(deck?.cards ?? []);
     setShowCardErrors(false);
     setTitleError("");
     setDescriptionError("");
   }
 
+  // The tags with whatever is still typed in the tag box added on (skipping
+  // blanks and repeats, ignoring upper/lower case).
+  function tagsWith(text: string) {
+    const tag = text.trim();
+    if (tag === "" || deckTags.some((t) => t.toLowerCase() === tag.toLowerCase())) {
+      return deckTags;
+    }
+    return [...deckTags, tag];
+  }
+
+  // Return in the tag box: the typed text becomes a tag chip and the box empties.
+  function addTag() {
+    setDeckTags(tagsWith(tagInput));
+    setTagInput("");
+  }
+
+  function removeTag(tag: string) {
+    setDeckTags((tags) => tags.filter((t) => t !== tag));
+  }
+
+  const tagsChanged =
+    !!deck &&
+    (tagInput.trim() !== "" ||
+      deckTags.length !== deck.tags.length ||
+      deckTags.some((tag, index) => tag !== deck.tags[index]));
+
   // Anything different from the saved deck, so X only asks when there's something to lose.
   const hasChanges =
     !!deck &&
     (title !== deck.title ||
       description !== deck.description ||
+      tagsChanged ||
       isPublic !== deck.isPublic ||
       cards.length !== deck.cards.length ||
       cards.some((card, index) => {
@@ -118,7 +154,7 @@ export default function EditDeck() {
     );
   }
 
-  // The check button: saves the title, description, visibility and cards to
+  // The check button: saves the title, description, tags, visibility and cards to
   // Supabase, then goes back to Preview. Empty fields show their errors instead.
   async function editingCard() {
     if (!deck) return;
@@ -142,8 +178,12 @@ export default function EditDeck() {
 
     setIsSaving(true);
     try {
-      if (newTitle !== deck.title || newDescription !== deck.description) {
-        await updateDeck(id, { title: newTitle, description: newDescription });
+      // A tag typed but not yet turned into a chip is saved too.
+      if (newTitle !== deck.title || newDescription !== deck.description || tagsChanged) {
+        const tags = tagsWith(tagInput);
+        await updateDeck(id, { title: newTitle, description: newDescription, tags });
+        setDeckTags(tags);
+        setTagInput("");
       }
       if (isPublic !== deck.isPublic) await updateVisibility(id, isPublic);
       for (const card of cards) {
@@ -180,6 +220,8 @@ export default function EditDeck() {
     setTitle(deck?.title ?? "");
     setDescription(deck?.description ?? "");
     setIsPublic(deck?.isPublic ?? false);
+    setDeckTags(deck?.tags ?? []);
+    setTagInput("");
     setCards(deck?.cards ?? []);
     setShowCardErrors(false);
     setTitleError("");
@@ -187,11 +229,12 @@ export default function EditDeck() {
     setSaveError("");
   }
 
-  // Throws away unsaved edits and goes back to Preview.
+  // Throws away unsaved edits and goes back to Preview, with the More menu
+  // open again (`options` is new each time, so Preview reopens it every time).
   function cancel() {
     setConfirmingCancel(false);
     resetForm();
-    router.navigate({ pathname: "/preview", params: { id } });
+    router.navigate({ pathname: "/preview", params: { id, options: String(Date.now()) } });
   }
 
   // X: asks first only if something was changed.
@@ -253,6 +296,9 @@ export default function EditDeck() {
       <ScrollView
         contentContainerStyle={styles.container}
         keyboardShouldPersistTaps="handled"
+        // iOS: makes room for the keyboard and scrolls the box being typed in
+        // (e.g. a card at the bottom) up above it
+        automaticallyAdjustKeyboardInsets
         onScroll={(event) => setScrolled(event.nativeEvent.contentOffset.y > 0)}
         scrollEventThrottle={16}
       >
@@ -319,6 +365,47 @@ export default function EditDeck() {
               >
                 Add a short description of study materials.
               </Text>
+            )}
+          </View>
+
+          {/* Tags (optional): subjects or topics, e.g. "Biology". Return adds one. */}
+          <View style={styles.field}>
+            <View style={[styles.inputGroup, focusedField === "tag" && styles.groupFocused]}>
+              <TextInput
+                placeholder="Add a tag..."
+                placeholderTextColor="#6D717F"
+                value={tagInput}
+                onChangeText={setTagInput}
+                onSubmitEditing={addTag}
+                submitBehavior="submit" // keep the keyboard open to add more tags
+                returnKeyType="done"
+                onFocus={() => setFocusedField("tag")}
+                onBlur={() => setFocusedField(null)}
+                accessibilityLabel="Add a tag"
+                style={styles.input}
+              />
+            </View>
+            <Text style={[styles.helperText, focusedField === "tag" && styles.helperTextFocused]}>
+              Add a subject or topic tag...
+            </Text>
+            {/* Tags added so far; the X removes one */}
+            {deckTags.length > 0 && (
+              <View style={styles.tagList}>
+                {deckTags.map((tag) => (
+                  <View key={tag} style={styles.tagChip}>
+                    <View style={styles.tagTextSpace}>
+                      <Text style={styles.tagText}>{tag}</Text>
+                    </View>
+                    <Pressable
+                      accessibilityLabel={`Remove tag ${tag}`}
+                      onPress={() => removeTag(tag)}
+                      hitSlop={8}
+                    >
+                      <CloseIcon color={WHITE} />
+                    </Pressable>
+                  </View>
+                ))}
+              </View>
             )}
           </View>
 
@@ -526,6 +613,37 @@ const styles = StyleSheet.create({
     fontSize: 14,
     lineHeight: 20,
   },
+  // The added tags, wrapping onto more lines when there are many
+  tagList: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+  },
+  // One orange tag chip: text, then the X
+  // 24 tall: 4 + the 16 text line + 4 (grows instead of cutting text off)
+  tagChip: {
+    flexDirection: "row",
+    minHeight: 24,
+    paddingVertical: 4,
+    paddingHorizontal: 8,
+    justifyContent: "center",
+    alignItems: "center",
+    borderRadius: 8, // radius-xs
+    backgroundColor: ORANGE,
+  },
+  // Space around the tag's text
+  tagTextSpace: {
+    paddingHorizontal: 8,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  // Tag text. A 16 line height leaves room for letters like "g" and "y" below the line.
+  tagText: {
+    color: WHITE,
+    fontFamily: "Inter_500Medium",
+    fontSize: 12,
+    lineHeight: 16,
+  },
   visibility: {
     alignSelf: "stretch",
     flexDirection: "column",
@@ -611,7 +729,7 @@ const styles = StyleSheet.create({
   deleteButton: {
     alignSelf: "center",
     height: 24,
-    padding: 2.5, // Figma's 4, minus the 1.5 border (React Native counts the border in the size)
+    padding: 2.5, // 4, minus the 1.5 border (React Native counts the border in the size)
     justifyContent: "center",
     alignItems: "center",
     borderRadius: 8,

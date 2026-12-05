@@ -85,7 +85,7 @@ export default function Profile() {
             </Text>
           </View>
 
-          {/* Weekly activity, Monday to Sunday */}
+          {/* Weekly activity, Sunday to Saturday */}
           <View style={styles.weeklyActivity}>
             <Text style={styles.weeklyLabel}>Weekly activity</Text>
             <View style={styles.weekRow}>
@@ -283,7 +283,7 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 16,
   },
-  // Today's letter: bold and black, like the mockup
+  // Today's letter: bold and black
   dayLetterToday: {
     color: TEXT_BLACK,
     fontFamily: "Inter_700Bold",

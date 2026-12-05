@@ -1,7 +1,13 @@
 import type { ColorValue } from "react-native";
-import Svg, { Circle, Defs, Path, RadialGradient, Stop } from "react-native-svg";
+import Svg, {
+  Circle,
+  Defs,
+  Path,
+  RadialGradient,
+  Stop,
+} from "react-native-svg";
 
-// All app icons, drawn from the designers' Figma SVGs so they look the same on
+// All app icons, drawn as SVGs so they look the same on
 // iOS, Android, and web. Pass `color` from where the icon is used (the tab bar
 // passes orange/gray for active/inactive tabs).
 type IconProps = { color: ColorValue; size?: number };
@@ -93,8 +99,16 @@ export function LibraryIcon({ color, size = 24 }: IconProps) {
       <Path d="M6.5 15L19 15" stroke={color} {...stroke} />
       <Path d="M6.5 18L19 18" stroke={color} {...stroke} />
       <Path d="M6.5 21L19 21" stroke={color} {...stroke} />
-      <Path d="M6.5 18C5.5 18 5 17.3284 5 16.5C5 15.6716 5.5 15 6.5 15" stroke={color} {...stroke} />
-      <Path d="M6.5 21C5.5 21 5 20.3284 5 19.5C5 18.6716 5.5 18 6.5 18" stroke={color} {...stroke} />
+      <Path
+        d="M6.5 18C5.5 18 5 17.3284 5 16.5C5 15.6716 5.5 15 6.5 15"
+        stroke={color}
+        {...stroke}
+      />
+      <Path
+        d="M6.5 21C5.5 21 5 20.3284 5 19.5C5 18.6716 5.5 18 6.5 18"
+        stroke={color}
+        {...stroke}
+      />
     </Svg>
   );
 }
@@ -109,7 +123,11 @@ export function CommunityIcon({ color, size = 24 }: IconProps) {
         {...stroke}
       />
       <Path d="M1 18V17C1 15.3431 2.34315 14 4 14" stroke={color} {...stroke} />
-      <Path d="M23 18V17C23 15.3431 21.6569 14 20 14" stroke={color} {...stroke} />
+      <Path
+        d="M23 18V17C23 15.3431 21.6569 14 20 14"
+        stroke={color}
+        {...stroke}
+      />
       <Path
         d="M15 9C15 10.6569 13.6569 12 12 12C10.3431 12 9 10.6569 9 9C9 7.34315 10.3431 6 12 6C13.6569 6 15 7.34315 15 9Z"
         stroke={color}
@@ -159,8 +177,7 @@ export function AddIcon({ color, size = 24 }: IconProps) {
   );
 }
 
-// Magnifying glass, for search boxes. (Drawn to match the mockup; swap in the
-// Figma SVG when it's available.)
+// Magnifying glass, for search boxes.
 export function SearchIcon({ color, size = 24 }: IconProps) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
@@ -282,13 +299,17 @@ export function EyeIcon({ color, size = 24 }: IconProps) {
 export function StreakCheckIcon({ color, size = 14 }: IconProps) {
   return (
     <Svg width={size} height={size} viewBox="0 0 14 14" fill="none">
-      <Path d="M2.9165 7.58331L5.24984 9.91665L11.0832 4.08331" stroke={color} {...stroke} />
+      <Path
+        d="M2.9165 7.58331L5.24984 9.91665L11.0832 4.08331"
+        stroke={color}
+        {...stroke}
+      />
     </Svg>
   );
 }
 
 // The two ribbon tails behind the first-place medal on the Leaderboard.
-// 26.917 × 15.583 in the design.
+// 26.917 × 15.583.
 export function MedalRibbonIcon() {
   return (
     <Svg width={26.917} height={15.583} viewBox="0 0 27 16" fill="none">
@@ -305,7 +326,13 @@ export function GreyDotIcon({ size = 18 }: { size?: number }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 18 18" fill="none">
       <Defs>
-        <RadialGradient id="greyDot" cx={9} cy={9} r={7.5} gradientUnits="userSpaceOnUse">
+        <RadialGradient
+          id="greyDot"
+          cx={9}
+          cy={9}
+          r={7.5}
+          gradientUnits="userSpaceOnUse"
+        >
           <Stop offset={0.716346} stopColor="#000000" stopOpacity={0.4} />
           <Stop offset={1} stopColor="#000000" stopOpacity={0.02} />
         </RadialGradient>
@@ -334,7 +361,11 @@ export function CheckCircleIcon({ color, size = 24 }: IconProps) {
 
 // Round choice button (Create New Deck's "Visible to"): a ring, with a filled
 // 12px dot in the middle when it's the chosen option.
-export function RadioIcon({ color, selected, size = 24 }: IconProps & { selected: boolean }) {
+export function RadioIcon({
+  color,
+  selected,
+  size = 24,
+}: IconProps & { selected: boolean }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
       <Path
@@ -483,6 +514,53 @@ export function ChevronRightIcon({ color, size = 24 }: IconProps) {
   );
 }
 
+// Down arrow, on The Feed's button (opens The Feed).
+export function ChevronDownIcon({ color, size = 24 }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path d="M6 9L12 15L18 9" stroke={color} {...stroke} />
+    </Svg>
+  );
+}
+
+// Up arrow, in The Feed's corner (closes The Feed).
+export function ChevronUpIcon({ color, size = 24 }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path d="M6 15L12 9L18 15" stroke={color} {...stroke} />
+    </Svg>
+  );
+}
+
+// Raised hand, after "High five sent to …!" in The Feed.
+export function HighFiveIcon({ color, size = 24 }: IconProps) {
+  const line = { stroke: color, strokeWidth: 1.5, strokeLinecap: "round" } as const;
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path
+        d="M14.1488 9.47163V3.61153C14.1488 2.72151 13.4273 2 12.5373 2C11.6473 2 10.9258 2.72151 10.9258 3.61153V8.44611"
+        {...line}
+      />
+      <Path
+        d="M16.346 12.841L18.5217 5.58862C18.7755 4.74265 18.2886 3.85248 17.4394 3.60984C16.5943 3.3684 15.7142 3.8609 15.4779 4.70743L14.1484 9.47149"
+        {...line}
+      />
+      <Path
+        d="M5.73663 12.9159L4.68109 10.5745C4.31637 9.76542 4.67439 8.81376 5.48193 8.44574C6.29415 8.07559 7.25251 8.43614 7.61935 9.24985L8.67489 11.5913C9.03961 12.4003 8.68159 13.352 7.87404 13.72C7.06183 14.0901 6.10347 13.7296 5.73663 12.9159Z"
+        {...line}
+      />
+      <Path
+        d="M11.7192 12.2615C11.9239 11.694 11.8998 11.0692 11.6518 10.5192L10.5787 8.13874C10.2181 7.33892 9.27613 6.98454 8.4778 7.34836C7.66469 7.71892 7.31885 8.68832 7.71382 9.48986L7.84946 9.76511"
+        {...line}
+      />
+      <Path
+        d="M13.8566 17.6767L14.3487 16.6927C14.3976 16.5947 14.3461 16.4763 14.241 16.4454L10.6903 15.4011C9.97853 15.1918 9.51797 14.5038 9.59563 13.766C9.68372 12.9292 10.4284 12.3188 11.2662 12.3968L16.0542 12.8422C16.0542 12.8422 19.8632 13.4282 18.5447 17.2372C17.2262 21.0463 16.7867 22.3648 13.8566 22.3648C11.9521 22.3648 9.16855 22.3648 9.16855 22.3648H8.87555C6.52912 22.3648 4.62697 20.4627 4.62697 18.1163L4.48047 9.91211"
+        {...line}
+      />
+    </Svg>
+  );
+}
+
 // Profile icon with thicker lines and a filled head, for the Accounts Center button.
 export function AccountsCenterIcon({ color, size = 20 }: IconProps) {
   const thickStroke = { ...stroke, strokeWidth: 2 };
@@ -508,7 +586,6 @@ export function AccountsCenterIcon({ color, size = 20 }: IconProps) {
   );
 }
 
-
 // A circular arrow, for "Reset progress".
 export function ResetIcon({ color, size = 24 }: IconProps) {
   return (
@@ -518,7 +595,11 @@ export function ResetIcon({ color, size = 24 }: IconProps) {
         stroke={color}
         {...stroke}
       />
-      <Path d="M17 8H21.4C21.7314 8 22 7.73137 22 7.4V3" stroke={color} {...stroke} />
+      <Path
+        d="M17 8H21.4C21.7314 8 22 7.73137 22 7.4V3"
+        stroke={color}
+        {...stroke}
+      />
     </Svg>
   );
 }
@@ -583,7 +664,11 @@ export function MenuRestartIcon({ color, size = 30 }: IconProps) {
         stroke={color}
         {...stroke}
       />
-      <Path d="M21.25 10H26.9C27.2314 10 27.5 9.73137 27.5 9.4V3.75" stroke={color} {...stroke} />
+      <Path
+        d="M21.25 10H26.9C27.2314 10 27.5 9.73137 27.5 9.4V3.75"
+        stroke={color}
+        {...stroke}
+      />
     </Svg>
   );
 }

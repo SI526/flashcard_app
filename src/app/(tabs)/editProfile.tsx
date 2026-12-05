@@ -109,6 +109,10 @@ export default function EditProfile() {
     if (saved) router.navigate("/profile");
   }
 
+  // The pencil on the initial circle opens the profile photo options.
+  const [choosingPhoto, setChoosingPhoto] = useState(false);
+  const closePhotoOptions = () => setChoosingPhoto(false);
+
   // Same as the Profile page: the button shows a spinner while this runs, and once
   // logged out, Stack.Protected sends the user to Welcome.
   async function handleLogOut() {
@@ -118,15 +122,15 @@ export default function EditProfile() {
   }
 
   return (
-    <PageBackground variant="linear">
+    <PageBackground>
       <ScrollView contentContainerStyle={styles.container}>
         {/* Back to the profile page */}
         <View style={styles.backRow}>
           <Pressable
+            role="button"
             accessibilityLabel="Back to profile"
             onPress={handleBack}
-            hitSlop={8} // a bit easier to tap than the 30px icon
-            style={styles.backButton}
+            style={({ pressed }) => [styles.backButton, pressed && styles.backButtonPressed]}
           >
             <BackIcon color={TEXT_BLACK} />
           </Pressable>
@@ -144,8 +148,11 @@ export default function EditProfile() {
         <View style={styles.profileCredentials}>
           <View style={styles.initialCircle}>
             <Text style={styles.initialText}>{initial}</Text>
-            {/* TODO: pick a new photo */}
-            <Pressable accessibilityLabel="Change profile photo" style={styles.photoEditBadge}>
+            <Pressable
+              accessibilityLabel="Change profile photo"
+              onPress={() => setChoosingPhoto(true)}
+              style={styles.photoEditBadge}
+            >
               <PencilIcon color={WHITE} size={16} />
             </Pressable>
           </View>
@@ -233,23 +240,6 @@ export default function EditProfile() {
               </Text>
             </View>
           </View>
-
-          {/* Profile photo: replaced by the pencil on the initial circle in the new design.
-              Kept here in case it comes back (also needs CameraIcon imported again).
-          <View style={styles.field}>
-            <Text style={styles.label}>Profile photo</Text>
-            <Pressable style={styles.photoRow}>
-              <View style={styles.photoCircle}>
-                <Text style={styles.initialText}>{initial}</Text>
-              </View>
-              <View style={styles.rowInfo}>
-                <Text style={styles.photoTitle}>Current photo</Text>
-                <Text style={styles.photoDescription}>Tap to update your profile image.</Text>
-              </View>
-              <CameraIcon color={TEXT_GREY} />
-            </Pressable>
-          </View>
-          */}
 
           {/* Preferences */}
           <View style={styles.field}>
@@ -361,11 +351,64 @@ export default function EditProfile() {
           </View>
         </View>
       </Modal>
+
+      {/* Profile photo options, opened by the pencil on the initial circle */}
+      <Modal
+        visible={choosingPhoto}
+        transparent
+        animationType="fade"
+        onRequestClose={closePhotoOptions}
+      >
+        <View style={styles.leaveOverlay}>
+          {/* Tapping the blurred page behind the popup closes it */}
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={closePhotoOptions}
+            accessibilityLabel="Close profile photo options"
+          >
+            <PopupBackdrop />
+          </Pressable>
+          <View style={styles.leaveBox} role="dialog" aria-modal aria-label="Profile photo">
+            <View style={styles.leaveButtons}>
+              {/* TODO: remove the profile photo */}
+              <Pressable
+                role="button"
+                onPress={closePhotoOptions}
+                style={({ pressed }) => [styles.keepEditingButton, pressed && styles.backButtonPressed]}
+              >
+                <Text style={styles.keepEditingText}>Delete Picture</Text>
+              </Pressable>
+              {/* TODO: take a photo with the camera */}
+              <Pressable
+                role="button"
+                onPress={closePhotoOptions}
+                style={({ pressed }) => [styles.keepEditingButton, pressed && styles.backButtonPressed]}
+              >
+                <Text style={styles.keepEditingText}>Take Picture</Text>
+              </Pressable>
+              {/* TODO: pick a photo from the library */}
+              <Pressable
+                role="button"
+                onPress={closePhotoOptions}
+                style={({ pressed }) => [styles.keepEditingButton, pressed && styles.backButtonPressed]}
+              >
+                <Text style={styles.keepEditingText}>Choose Existing</Text>
+              </Pressable>
+            </View>
+            <Pressable
+              role="button"
+              onPress={closePhotoOptions}
+              style={({ pressed }) => [styles.photoCancelButton, pressed && styles.backButtonPressed]}
+            >
+              <Text style={styles.keepEditingText}>Cancel</Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
     </PageBackground>
   );
 }
 
-// Basic layout only; the Figma styling comes later.
 const styles = StyleSheet.create({
   container: {
     // Layout (width 393 / height 1366 come from the screen and the content)
@@ -384,14 +427,19 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 10,
   },
-  // 30×30 circle around the back arrow
+  // Same 38px grey circle as Deck Preview's Back and Edit deck's X
   backButton: {
-    width: 30,
-    height: 30,
+    width: 38,
+    height: 38,
+    padding: 4,
     justifyContent: "center",
     alignItems: "center",
-    borderRadius: 100, // fully round
-    // no fill: the new design shows just the arrow
+    flexShrink: 0,
+    borderRadius: 100,
+    backgroundColor: "rgba(158, 162, 174, 0.20)", // Grey-400 at 20%
+  },
+  backButtonPressed: {
+    opacity: 0.8,
   },
   header: {
     alignSelf: "stretch", // full width, since the page centers its children
@@ -420,7 +468,7 @@ const styles = StyleSheet.create({
     gap: 16,
   },
   initialCircle: {
-    alignSelf: "center", // the circle stays centered, as in the mockup
+    alignSelf: "center", // the circle stays centered
     width: 80,
     height: 80,
     justifyContent: "center",
@@ -479,7 +527,6 @@ const styles = StyleSheet.create({
     alignSelf: "stretch", // full width, since the page centers its children
     gap: 16,
     padding: 16,
-    // no fill or rounded corners: the page background shows through in the new design
   },
   field: {
     alignSelf: "stretch", // full width, since the panel lines its children up on the left
@@ -557,7 +604,6 @@ const styles = StyleSheet.create({
     lineHeight: 20,
   },
   saveText: {
-    // Typography (placeholder: same as Log out, in white)
     color: WHITE,
     textAlign: "center",
     fontFamily: "Inter_600SemiBold",
@@ -721,6 +767,16 @@ const styles = StyleSheet.create({
     borderColor: ORANGE,
     backgroundColor: WHITE,
   },
+  // Cancel in the profile photo popup: like the buttons above it, but no border
+  photoCancelButton: {
+    paddingVertical: 14,
+    paddingHorizontal: 20,
+    justifyContent: "center",
+    alignItems: "center",
+    alignSelf: "stretch",
+    borderRadius: 12,
+    backgroundColor: WHITE,
+  },
   keepEditingText: {
     // Typography (same as Log out)
     color: ORANGE,
@@ -745,7 +801,7 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     borderWidth: 1.5,
     borderColor: ORANGE,
-    backgroundColor: WHITE, // white fill in the new design
+    backgroundColor: WHITE,
     boxShadow: "0 8px 18px 0 rgba(204, 77, 0, 0.16)",
   },
   logOutButtonLoading: {

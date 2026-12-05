@@ -10,7 +10,8 @@ import PageBackground from "@/components/PageBackground";
 import { ERROR_RED, ORANGE, TEXT_BLACK, WHITE } from "@/constants/theme";
 import { type Deck, useDecks } from "@/store/decks";
 import PopupBackdrop from "@/components/PopupBackdrop";
-import { type ReactNode, useState } from "react";
+import { useDeckCreator } from "@/hooks/useCommunityDecks";
+import { type ReactNode, useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Modal,
@@ -18,9 +19,22 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from "react-native";
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { scheduleOnRN } from "react-native-worklets";
+
+// The menu and Set info slide up when they open and back down when they close,
+// while the blur behind fades. (With Reduce Motion on, both happen instantly.)
+const OPEN_TIMING = { duration: 300, easing: Easing.out(Easing.cubic) };
+const CLOSE_TIMING = { duration: 220, easing: Easing.in(Easing.cubic) };
 
 type DeckOptionsProps = {
   // The deck these options are for (Set info shows its details).
@@ -56,9 +70,10 @@ const CONFIRMATIONS = {
 
 type Action = keyof typeof CONFIRMATIONS;
 
-// The More menu from Deck Preview's three-dot button (mockup "More Pop Up 2"):
+// The More menu from Deck Preview's three-dot button:
 // a sheet at the bottom with Edit deck, Set info, Reset progress and Delete Set.
-// Set info shows the deck's details in the same sheet. Reset and Delete ask
+// Set info slides up over the menu, and its X slides it back down to the menu.
+// Reset and Delete ask
 // first, and only the red button goes ahead. The menu and the questions share
 // one Modal (iOS can't open a second Modal while the first one is still closing).
 export default function DeckOptions({
@@ -71,24 +86,69 @@ export default function DeckOptions({
 }: DeckOptionsProps) {
   // null = the menu; otherwise the question being asked.
   const [confirming, setConfirming] = useState<Action | null>(null);
-  // Set info is showing in the sheet instead of the menu.
+  // Set info is showing over the menu (or sliding in or out).
   const [showingInfo, setShowingInfo] = useState(false);
+  const { height: screenHeight } = useWindowDimensions();
   const [working, setWorking] = useState(false);
   const [error, setError] = useState("");
 
-  // Always reopen on the menu, with no old error.
-  const close = () => {
-    if (working) return;
-    setConfirming(null);
-    setShowingInfo(false);
-    setError("");
-    onClose();
+  // 0 = closed (sheet below the screen, no blur), 1 = open.
+  const progress = useSharedValue(0);
+  // The sheet's height, so it starts and ends just below the screen.
+  const sheetHeight = useSharedValue(600);
+
+  useEffect(() => {
+    if (visible) progress.set(withTiming(1, OPEN_TIMING));
+    else progress.set(0);
+  }, [visible, progress]);
+
+  const backdropStyle = useAnimatedStyle(() => ({ opacity: progress.get() }));
+  const sheetStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: (1 - progress.get()) * sheetHeight.get() }],
+  }));
+
+  // Set info: 0 = below the screen, 1 = covering it.
+  const infoProgress = useSharedValue(0);
+  const infoStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: (1 - infoProgress.get()) * screenHeight }],
+  }));
+
+  const openInfo = () => {
+    setShowingInfo(true);
+    infoProgress.set(withTiming(1, OPEN_TIMING));
   };
 
-  const edit = () => {
-    close();
-    onEdit();
+  // The X: slides Set info down, back to the menu.
+  const closeInfo = () => {
+    infoProgress.set(
+      withTiming(0, CLOSE_TIMING, (finished) => {
+        if (finished) scheduleOnRN(setShowingInfo, false);
+      }),
+    );
   };
+
+  // Always reopen on the menu, with no old error.
+  const finishClose = (then?: () => void) => {
+    setConfirming(null);
+    setShowingInfo(false);
+    infoProgress.set(0);
+    setError("");
+    onClose();
+    then?.();
+  };
+
+  // Slides the sheet down (and fades the blur) before it's gone; `then` runs
+  // once it has closed.
+  const close = (then?: () => void) => {
+    if (working) return;
+    progress.set(
+      withTiming(0, CLOSE_TIMING, (finished) => {
+        if (finished) scheduleOnRN(finishClose, then);
+      }),
+    );
+  };
+
+  const edit = () => close(onEdit);
 
   const confirm = async () => {
     if (working || confirming === null) return;
@@ -100,7 +160,7 @@ export default function DeckOptions({
       setConfirming(null);
       // Reset stays on Preview, which now shows Not Started; Delete has already
       // left for the Library.
-      if (action === "reset") onClose();
+      if (action === "reset") close();
     } catch {
       setError(CONFIRMATIONS[action].failed);
     } finally {
@@ -114,26 +174,32 @@ export default function DeckOptions({
     <Modal
       visible={visible}
       transparent
-      animationType="fade"
-      onRequestClose={close}
+      animationType="none"
+      // Android back: from Set info, back to the menu; otherwise closes it.
+      onRequestClose={() => (showingInfo ? closeInfo() : close())}
     >
-      {showingInfo ? (
-        // Set info covers the whole screen; its X closes it and the menu.
-        <SetInfoPage deck={deck} onClose={close} />
-      ) : (
-        // The blurred, darkened page behind: tapping it closes the menu (or
-        // cancels the question)
-        <Pressable
-          style={[
-            styles.overlay,
-            question === null ? styles.overlayMenu : styles.overlayDialog,
-          ]}
-          onPress={close}
-          accessibilityLabel={question === null ? "Close menu" : "Cancel"}
+      {/* The blurred, darkened page behind: tapping it closes the menu (or
+          cancels the question) */}
+      <Pressable
+        style={[
+          styles.overlay,
+          question === null ? styles.overlayMenu : styles.overlayDialog,
+        ]}
+        onPress={() => close()}
+        accessibilityLabel={question === null ? "Close menu" : "Cancel"}
+      >
+        <Animated.View
+          style={[StyleSheet.absoluteFill, backdropStyle]}
+          pointerEvents="none"
         >
           <PopupBackdrop />
-          {/* A plain Pressable here stops taps inside from closing it */}
-          {question === null ? (
+        </Animated.View>
+        {/* A plain Pressable here stops taps inside from closing it */}
+        {question === null ? (
+          <Animated.View
+            style={[styles.sheetSlide, sheetStyle]}
+            onLayout={(e) => sheetHeight.set(e.nativeEvent.layout.height)}
+          >
             <Pressable
               style={styles.sheet}
               role="menu"
@@ -151,7 +217,7 @@ export default function DeckOptions({
                 <MenuRow
                   label="Set info"
                   icon={<MenuInfoIcon color={TEXT_BLACK} />}
-                  onPress={() => setShowingInfo(true)}
+                  onPress={openInfo}
                 />
                 <MenuRow
                   label="Reset progress"
@@ -165,7 +231,9 @@ export default function DeckOptions({
                 />
               </View>
             </Pressable>
-          ) : (
+          </Animated.View>
+        ) : (
+          <Animated.View style={[styles.confirmFade, backdropStyle]}>
             <Pressable style={styles.confirmBox} role="alertdialog" aria-modal>
               <Text style={styles.confirmTitle}>{question.title}</Text>
               <Text style={styles.confirmText}>{question.text}</Text>
@@ -195,7 +263,7 @@ export default function DeckOptions({
               </Pressable>
               <Pressable
                 role="button"
-                onPress={close}
+                onPress={() => close()}
                 disabled={working}
                 style={({ pressed }) => [
                   styles.cancelButton,
@@ -206,8 +274,14 @@ export default function DeckOptions({
                 <Text style={styles.cancelText}>Cancel</Text>
               </Pressable>
             </Pressable>
-          )}
-        </Pressable>
+          </Animated.View>
+        )}
+      </Pressable>
+      {/* Set info covers the whole screen, over the menu */}
+      {showingInfo && (
+        <Animated.View style={[StyleSheet.absoluteFill, infoStyle]}>
+          <SetInfoPage deck={deck} onClose={closeInfo} />
+        </Animated.View>
       )}
     </Modal>
   );
@@ -217,9 +291,13 @@ const VISIBILITY_ERROR =
   "We couldn’t change who can see this deck. Please try again.";
 
 // Set info: a full page with when the deck was made and who can see it.
-// Choosing Everyone / Just me saves right away (Everyone shows it on Community).
+// For a deck copied from Community, it shows when it was copied and who made
+// the original instead. Choosing Everyone / Just me saves right away
+// (Everyone shows it on Community).
 function SetInfoPage({ deck, onClose }: { deck: Deck; onClose: () => void }) {
   const { updateVisibility } = useDecks();
+  const isCopy = deck.copiedFrom !== null;
+  const creator = useDeckCreator(deck.copiedFrom);
   const insets = useSafeAreaInsets();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -245,7 +323,7 @@ function SetInfoPage({ deck, onClose }: { deck: Deck; onClose: () => void }) {
   }
 
   return (
-    <PageBackground variant="linear">
+    <PageBackground>
       <ScrollView
         contentContainerStyle={[
           styles.infoPage,
@@ -271,12 +349,23 @@ function SetInfoPage({ deck, onClose }: { deck: Deck; onClose: () => void }) {
         </View>
 
         <View style={styles.infoContent}>
-          {/* Created on, in a read-only box */}
+          {/* Created on (or, for a copy, when it was copied and who made it),
+              in read-only boxes */}
           <View style={styles.infoField}>
-            <Text style={styles.infoLabel}>Created on</Text>
+            <Text style={styles.infoLabel}>
+              {isCopy ? "Copied to my library on" : "Created on"}
+            </Text>
             <View style={styles.dateBox}>
               <Text style={styles.dateText}>{createdOn}</Text>
             </View>
+            {isCopy && (
+              <>
+                <Text style={styles.infoLabel}>Created by</Text>
+                <View style={styles.dateBox}>
+                  <Text style={styles.dateText}>{creator}</Text>
+                </View>
+              </>
+            )}
           </View>
 
           {/* Visible to: same look as on Create New Deck */}
@@ -353,7 +442,16 @@ const styles = StyleSheet.create({
     alignItems: "center",
     padding: 24,
   },
-  // Cream sheet with rounded top corners and a grab handle (mockup).
+  // Holds the sheet while it slides up and down.
+  sheetSlide: {
+    width: "100%",
+  },
+  // Holds the question while it fades in and out.
+  confirmFade: {
+    width: "100%",
+    maxWidth: 400,
+  },
+  // Cream sheet with rounded top corners and a grab handle.
   sheet: {
     width: "100%",
     paddingTop: 12,
@@ -415,7 +513,11 @@ const styles = StyleSheet.create({
     alignSelf: "stretch",
     gap: 40,
   },
+  // Column, gap 12, full width
   infoField: {
+    flexDirection: "column",
+    alignItems: "flex-start",
+    alignSelf: "stretch",
     gap: 12,
   },
   // "Created on" / "Visible to" (Text Font/B4. Body)
@@ -425,7 +527,7 @@ const styles = StyleSheet.create({
     fontSize: 14,
     lineHeight: 20,
   },
-  // The date box: padding 10, radius 8, 1px grey border
+  // The date and creator boxes: padding 10, radius 8, 1px grey border
   dateBox: {
     flexDirection: "row",
     alignItems: "center",
@@ -442,7 +544,7 @@ const styles = StyleSheet.create({
     fontSize: 16,
     lineHeight: 24,
   },
-  // Visible to: column, gap 16, full width (Figma's 350)
+  // Visible to: column, gap 16, full width
   visibility: {
     alignSelf: "stretch",
     flexDirection: "column",
@@ -526,7 +628,7 @@ const styles = StyleSheet.create({
     fontSize: 16,
     lineHeight: 20,
   },
-  // 48 tall in the design (minHeight, so larger text sizes grow it instead of
+  // 48 tall (minHeight, so larger text sizes grow it instead of
   // cutting the text off); padding 12px 16px; full width
   cancelButton: {
     minHeight: 48,

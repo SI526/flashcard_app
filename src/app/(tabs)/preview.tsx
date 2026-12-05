@@ -13,12 +13,19 @@ import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 export default function Preview() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  // `options` is set when coming back from Edit deck's X, to reopen the More menu.
+  const { id, options } = useLocalSearchParams<{ id: string; options?: string }>();
   const { getDeck, deleteDeck, updateStatus } = useDecks();
   const { clearSession } = useSessions();
   const deck = getDeck(id);
   const { toggle, failed } = useStarToggle(id);
   const [showingOptions, setShowingOptions] = useState(false);
+  // Opens the More menu once for each new `options` value.
+  const [reopenedFor, setReopenedFor] = useState<string | undefined>(undefined);
+  if (options && options !== reopenedFor) {
+    setReopenedFor(options);
+    setShowingOptions(true);
+  }
 
   if (!deck) return <Text>Deck not found</Text>;
 
@@ -153,7 +160,7 @@ const styles = StyleSheet.create({
   container: {
     flexGrow: 1, // not flex: 1, which would stop long decks from scrolling
     padding: 24,
-    paddingTop: 60, // Figma: 60 from the top of the screen to the back / more buttons
+    paddingTop: 60, // 60 from the top of the screen to the back / more buttons
   },
   // Back and More, at opposite ends above the title
   topBar: {
@@ -184,7 +191,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "flex-start",
     alignSelf: "stretch",
-    gap: 12,
+    gap: 16, // space between a long, wrapped title and the badge
   },
   // Wraps the title + description
   deckInfo: {

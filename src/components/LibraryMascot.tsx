@@ -1,7 +1,7 @@
 import Svg, { Path } from "react-native-svg";
 
 // The mascot with a pointer stick and a book, next to "Your Library" (122 × 90).
-// From the Figma export, which is already flipped to face the title.
+// Already flipped to face the title.
 export default function LibraryMascot() {
   return (
     <Svg width={122} height={90} viewBox="0 0 122 90" fill="none">

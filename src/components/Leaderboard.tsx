@@ -551,7 +551,7 @@ const styles = StyleSheet.create({
     left: 24,
     right: 24,
     bottom: 24,
-    minHeight: 96, // 345 × 96 in the design; grows if a long name wraps
+    minHeight: 96, // 345 × 96; grows if a long name wraps
     justifyContent: "center",
     gap: 4,
     paddingVertical: 8,

@@ -595,7 +595,7 @@ const styles = StyleSheet.create({
   // "Import Study Deck" button above Title
   importButton: {
     flexDirection: "row",
-    // 40 tall in the design. minHeight instead of height, so bigger text
+    // 40 tall. minHeight instead of height, so bigger text
     // (the phone's text size setting) makes the button taller instead of cutting it off.
     minHeight: 40,
     paddingVertical: 12,
@@ -877,7 +877,7 @@ const styles = StyleSheet.create({
   deleteButton: {
     alignSelf: "center",
     height: 24,
-    padding: 2.5, // Figma's 4, minus the 1.5 border (React Native counts the border in the size)
+    padding: 2.5, // 4, minus the 1.5 border (React Native counts the border in the size)
     justifyContent: "center",
     alignItems: "center",
     borderRadius: 8,
