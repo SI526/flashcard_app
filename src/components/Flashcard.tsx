@@ -1,6 +1,6 @@
 import StarButton from "@/components/StarButton";
-import { ORANGE, TEXT_BLACK, WHITE } from "@/constants/theme";
-import { SymbolView } from "expo-symbols";
+import { PencilIcon } from "@/components/Icons";
+import { ORANGE, ORANGE_100, TEXT_BLACK, WHITE } from "@/constants/theme";
 import { type Ref, useEffect, useImperativeHandle, useRef, useState } from "react";
 import {
   AccessibilityInfo,
@@ -24,7 +24,7 @@ import { scheduleOnRN } from "react-native-worklets";
 type FlashcardProps = {
   term: string;
   definition: string;
-  // Shows an edit button in the top-right corner when provided.
+  // Shows an edit button in the top-right corner of the Definition side when provided.
   onEdit?: () => void;
   // Optional controlled mode: lets a practice session remember which side was
   // showing (e.g. so Undo can restore it). Omit both to let the card manage itself.
@@ -43,10 +43,16 @@ type FlashcardProps = {
 
 export type FlashcardHandle = { flip: () => void };
 
+// Rounded corners of the card (also used by Study for the cards around it).
+export const CARD_RADIUS = 8;
+
+// The card's thin border (Grey-200), also used by Study for the cards around it.
+export const CARD_BORDER = "#E5E7EA";
+
 // Each half of the flip (turning edge-on, then turning back face-up).
 const HALF_FLIP_MS = 150;
 
-const MISSING_TERM_TEXT = "This card doesn’t have a term yet.";
+export const MISSING_TERM_TEXT = "This card doesn’t have a term yet.";
 
 // The confirmation shown next to the star right after starring a card.
 const STARRED_MESSAGE = "You just starred a card! ⭐";
@@ -164,7 +170,7 @@ export default function Flashcard({
           onPress={flip}
           style={({ pressed }) => [
             styles.face,
-            (onEdit || onToggleStar) && styles.faceWithEdit,
+            (onEdit || onToggleStar) && styles.faceWithButton,
             pressed && styles.pressed,
           ]}
         >
@@ -177,13 +183,13 @@ export default function Flashcard({
         {renderedShowingTerm ? "Term" : "Definition"}
       </Text>
       <Text aria-hidden pointerEvents="none" style={styles.hint}>
-        {renderedShowingTerm ? "Tap card to flip" : "Tap card to flip back"}
+        Tap card to flip
       </Text>
       {/* The star is on the Term side only (it swaps with the text, halfway
           through the flip). To star from the Definition side, flip back first. */}
       {onToggleStar && renderedShowingTerm && (
-        <View style={[styles.starSlot, !onEdit && styles.starSlotAlone]}>
-          <StarButton starred={starred} term={termText} onPress={toggleStar} boxed />
+        <View style={styles.cornerButton}>
+          <StarButton starred={starred} term={termText} onPress={toggleStar} />
         </View>
       )}
       {/* Just below the star, pointing up at it. It never blocks a touch, so the
@@ -196,28 +202,37 @@ export default function Flashcard({
           pointerEvents="none"
           role="status"
           aria-live="polite"
-          style={[styles.starTooltip, !onEdit && styles.starTooltipAlone]}
+          style={styles.starTooltip}
         >
           <View style={styles.starTooltipArrow} />
           <Text style={styles.starTooltipText}>{STARRED_MESSAGE}</Text>
         </Animated.View>
       )}
-      {onEdit && (
+      {/* Editing changes the definition, so the button is on the Definition side
+          only (it swaps with the text, halfway through the flip). */}
+      {onEdit && !renderedShowingTerm && (
         <Pressable
           role="button"
           accessibilityLabel="Edit card"
           onPress={onEdit}
-          style={({ pressed }) => [styles.editButton, pressed && styles.editButtonPressed]}
+          style={({ pressed }) => [
+            styles.cornerButton,
+            styles.editButton,
+            pressed && styles.editButtonPressed,
+          ]}
         >
-          <SymbolView name={{ ios: "pencil", android: "edit", web: "edit" }} size={18} tintColor="#000" />
+          {/* Same drawing as assets/images/sprint5/edit-pencil.svg */}
+          <PencilIcon color={ORANGE} size={22} />
         </Pressable>
       )}
     </Animated.View>
   );
 }
 
-// Matches the lo-fi wireframes (design/card-term.png, design/card-definition.png):
-// a plain, near-square white card with a thin gray border and centered text.
+// Matches the Sprint 5 mockups ("Flashcard interface definition side"): a
+// near-square white card with slightly rounded corners, a thin grey border and a
+// soft shadow, with centered text. (Study draws the
+// second card peeking out behind it.)
 // The card keeps its size however long the text is, so the practice controls
 // below it never get pushed off screen.
 const styles = StyleSheet.create({
@@ -225,12 +240,14 @@ const styles = StyleSheet.create({
     width: "100%",
     maxWidth: 480,
     aspectRatio: 345 / 330,
+    borderRadius: CARD_RADIUS,
+    boxShadow: "0 4px 8px 0 rgba(19, 25, 39, 0.12)",
   },
   card: {
     flex: 1,
-    borderRadius: 8,
+    borderRadius: CARD_RADIUS,
     borderWidth: 1,
-    borderColor: ORANGE,
+    borderColor: CARD_BORDER,
     backgroundColor: WHITE,
   },
   // Grows to fill the card so short text stays centered and the whole card is
@@ -246,8 +263,8 @@ const styles = StyleSheet.create({
     paddingVertical: 48,
     paddingHorizontal: 24,
   },
-  // Keeps the text clear of the edit button.
-  faceWithEdit: {
+  // Keeps the text clear of the star or edit button.
+  faceWithButton: {
     paddingTop: 56,
   },
   pressed: {
@@ -276,34 +293,28 @@ const styles = StyleSheet.create({
     fontSize: 10,
     lineHeight: 12,
   },
-  // Just left of the edit button (or in the corner without one).
-  starSlot: {
+  // The star (Term side) or edit button (Definition side), top-right.
+  cornerButton: {
     position: "absolute",
     top: 10,
-    right: 54,
-  },
-  starSlotAlone: {
     right: 10,
   },
   // "You just starred a card! ⭐": a dark bubble under the star. Its arrow sits
-  // under the star's center (the star is 36 wide, 54 from the right edge).
+  // under the star's center (the star is 36 wide, 10 from the right edge).
   starTooltip: {
     position: "absolute",
     top: 54,
-    right: 46,
+    right: 2,
     paddingVertical: 8,
     paddingHorizontal: 12,
     borderRadius: 8,
     backgroundColor: TEXT_BLACK,
     boxShadow: "0 4px 12px 0 rgba(19, 25, 39, 0.2)",
   },
-  starTooltipAlone: {
-    right: 2,
-  },
   starTooltipArrow: {
     position: "absolute",
     top: -5,
-    right: 21, // centered under the star: 54 + 18 - 46 - 5
+    right: 21, // centered under the star: 10 + 18 - 2 - 5
     width: 10,
     height: 10,
     backgroundColor: TEXT_BLACK,
@@ -315,25 +326,27 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 16,
   },
+  // Orange pencil in a thin orange box (mockups).
   editButton: {
-    position: "absolute",
-    top: 10,
-    right: 10,
-    width: 36,
-    height: 36,
+    marginTop: 2,
+    marginRight: 2,
+    width: 32,
+    height: 32,
     alignItems: "center",
     justifyContent: "center",
     borderRadius: 8,
     borderWidth: 1,
-    borderColor: "#000",
+    borderColor: ORANGE,
     backgroundColor: WHITE,
   },
   editButtonPressed: {
-    backgroundColor: "#F2F2F2",
+    backgroundColor: ORANGE_100,
   },
   text: {
-    color: "#000000",
-    fontSize: 17,
+    color: TEXT_BLACK,
+    fontFamily: "Inter_400Regular",
+    lineHeight: 24,
+    fontSize: 16,
     textAlign: "center",
   },
 });

@@ -28,6 +28,8 @@ function parseIds(param: string | undefined): string[] {
 // A celebration toast with the mascot, then a summary card with the final counts:
 //   All known:            "You've reviewed all N cards" + Restart All Flashcards.
 //   Some still learning:  "Keep studying!" + Keep Reviewing N Terms + Restart All.
+// After "Study starred" it's the same page for the starred cards just studied,
+// with Study Starred Again in place of Restart All Flashcards.
 export default function Complete() {
   // From study.tsx: the deck id, which cards were marked Know / Still learning,
   // and `lastCardId`, the card answered last. `cards` is set after a Keep
@@ -77,12 +79,18 @@ export default function Complete() {
   const known = inDeck(parseIds(params.known));
   const learning = inDeck(parseIds(params.learning));
   const total = known.length + learning.length;
+  // After "Study starred": the same page, about the starred cards just studied.
+  const starred = mode === "starred";
 
   // Replacing this page with a new Study screen starts the whole deck over from card 1.
   // Passing the same id keeps the same deck; `restarted` shows "Session restarted".
   // Restarting also sets the deck back to "Not started" until the first card is flipped.
   // (Someone else's deck has no status to reset.)
   function restart() {
+    if (starred) {
+      studyStarredAgain();
+      return;
+    }
     if (!isCommunity) updateStatus(id, "not_started").catch(() => {});
     router.replace({ pathname: "/study", params: { id, restarted: "1", ...communityParams } });
   }
@@ -110,6 +118,7 @@ export default function Complete() {
         known: known.join(","),
         learning: learning.join(","),
         ...(params.cards ? { cards: params.cards } : {}),
+        ...(starred ? { mode: "starred" } : {}),
         ...communityParams,
       },
       // Replaced when the new Complete design was merged in (kept for reference):
@@ -124,73 +133,13 @@ export default function Complete() {
     else router.dismissTo("/library");
   }
 
-  // A new starred session, with whichever cards are starred now.
+  // "Study Starred Again": a new starred session, with whichever cards are starred
+  // now (which can differ from the ones just studied).
   function studyStarredAgain() {
     router.replace({ pathname: "/study", params: { id, mode: "starred" } });
   }
 
-  // Back to the deck page, under this one if it's still there.
-  function backToDeck() {
-    router.dismissTo({ pathname: "/preview", params: { id } });
-  }
-
   if (!deck && !isCommunity) return <Text>Deck not found</Text>;
-
-  if (deck && mode === "starred") {
-    const starredCount = deck.cards.filter((card) => card.starred).length;
-    return (
-      <PageBackground>
-        <SafeAreaView edges={["bottom", "left", "right"]} style={[styles.screen, screenTop]}>
-          <View style={styles.header}>
-            <Pressable role="button" onPress={exit} style={styles.exitButton}>
-              <Text style={styles.buttonText}>Finish</Text>
-            </Pressable>
-          </View>
-
-          <ScrollView contentContainerStyle={styles.body}>
-            {celebrating && (
-              <CelebrationToast message="Session complete! Nice work!" />
-            )}
-
-            <View style={styles.card}>
-              <Text style={styles.eyebrow}>Starred terms</Text>
-              <Text role="heading" style={styles.title}>
-                You’ve reviewed your starred terms!
-              </Text>
-              <Text style={styles.text}>Your stars are saved for next time.</Text>
-
-              <Pressable
-                role="button"
-                onPress={studyStarredAgain}
-                disabled={starredCount === 0}
-                style={({ pressed }) => [
-                  styles.primaryButton,
-                  styles.firstButton,
-                  pressed && styles.pressed,
-                  starredCount === 0 && styles.disabled,
-                ]}
-              >
-                <Text style={styles.buttonText}>Study starred again</Text>
-              </Pressable>
-              {starredCount === 0 && (
-                <Text style={styles.guidance}>
-                  Star terms on the deck page to create a focused study session.
-                </Text>
-              )}
-
-              <Pressable
-                role="button"
-                onPress={backToDeck}
-                style={({ pressed }) => [styles.secondaryButton, pressed && styles.pressed]}
-              >
-                <Text style={styles.secondaryButtonText}>Back to deck</Text>
-              </Pressable>
-            </View>
-          </ScrollView>
-        </SafeAreaView>
-      </PageBackground>
-    );
-  }
 
   const allKnown = learning.length === 0;
   const cardsWord = (count: number) => (count === 1 ? "card" : "cards");
@@ -261,12 +210,16 @@ export default function Complete() {
 
         <ScrollView contentContainerStyle={styles.body}>
           {celebrating && (
-            <CelebrationToast message="All cards reviewed! Nice work!" />
+            <CelebrationToast
+              message={starred ? "Starred cards reviewed! Nice work!" : "All cards reviewed! Nice work!"}
+            />
           )}
 
           <View style={styles.card}>
             <Text role="heading" style={styles.title}>
-              {allKnown ? `You’ve reviewed all ${total} ${cardsWord(total)} 🤩` : "Keep studying!"}
+              {allKnown
+                ? `You’ve reviewed all ${total} ${starred ? "starred " : ""}${cardsWord(total)} 🤩`
+                : "Keep studying!"}
             </Text>
             <Text style={styles.text}>
               {/* Nothing is saved for someone else's deck */}
@@ -326,7 +279,7 @@ export default function Complete() {
                 ]}
               >
                 <Text style={allKnown ? styles.buttonText : styles.secondaryButtonText}>
-                  Restart All Flashcards
+                  {starred ? "Study Starred Again" : "Restart All Flashcards"}
                 </Text>
               </Pressable>
             </View>
@@ -364,10 +317,6 @@ const styles = StyleSheet.create({
     flex: 1,
     paddingHorizontal: 24,
     gap: 36, // between the Finish row and the toast
-  },
-  header: {
-    // Finish on the right
-    alignItems: "flex-end",
   },
   // Deck name on the left, Settings + Exit on the right (same as the study screen).
   titleHeader: {
@@ -426,15 +375,6 @@ const styles = StyleSheet.create({
     borderColor: "#F2D5BB",
     backgroundColor: "rgba(255, 255, 255, 0.9)",
     boxShadow: "0 24px 80px rgba(101, 46, 8, 0.1)",
-  },
-  eyebrow: {
-    marginBottom: 10, // above the title (starred version)
-    color: "#A14505",
-    fontFamily: "Inter_500Medium",
-    fontSize: 11,
-    lineHeight: 14,
-    letterSpacing: 1.1,
-    textTransform: "uppercase",
   },
   title: {
     color: "#131927",
@@ -536,21 +476,6 @@ const styles = StyleSheet.create({
   },
   pressed: {
     opacity: 0.8,
-  },
-  disabled: {
-    opacity: 0.4,
-  },
-  // Starred version: no score box, so the buttons need their own space.
-  firstButton: {
-    marginTop: 28,
-  },
-  guidance: {
-    marginTop: 8,
-    color: "#646A75",
-    textAlign: "center",
-    fontFamily: "Inter_400Regular",
-    fontSize: 12,
-    lineHeight: 16,
   },
   secondaryButton: {
     minHeight: 48,
