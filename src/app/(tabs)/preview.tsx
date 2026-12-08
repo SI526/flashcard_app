@@ -6,7 +6,7 @@ import StatusBadge from "@/components/StatusBadge";
 import { ORANGE, ORANGE_100, TEXT_BLACK, WHITE } from "@/constants/theme";
 import { STAR_ERROR, useStarToggle } from "@/hooks/useStarToggle";
 import { getPreviewOrigin } from "@/lib/previewOrigin";
-import { useDecks } from "@/store/decks";
+import { type Card, useDecks } from "@/store/decks";
 import { useSessions } from "@/store/sessions";
 import { router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
@@ -29,7 +29,20 @@ export default function Preview() {
 
   if (!deck) return <Text>Deck not found</Text>;
 
-  const starredCount = deck.cards.filter((card) => card.starred).length;
+  const starredCards = deck.cards.filter((card) => card.starred);
+  const starredCount = starredCards.length;
+
+  // One term card: the term with its star on the right, the definition below.
+  // Starring a card in All Terms adds it to Starred Terms too.
+  const termCard = (card: Card) => (
+    <View key={card.id} style={styles.cards}>
+      <View style={styles.termRow}>
+        <Text style={styles.term}>{card.term}</Text>
+        <StarButton starred={card.starred} term={card.term} onPress={() => toggle(card)} />
+      </View>
+      <Text style={styles.answer}>{card.answer}</Text>
+    </View>
+  );
 
   // "Study starred" only includes the cards starred right now; Study reads
   // that list once, when the session starts.
@@ -97,51 +110,50 @@ export default function Preview() {
             </View>
             <StatusBadge status={deck.status} />
           </View>
-          {/* "Start Studying" (every card) and "Study starred" (only starred cards), side by side */}
-          <View style={styles.studyOptions}>
-            <Pressable
-              role="button"
-              style={({ pressed }) => [styles.startStudyButton, pressed && styles.pressed]}
-              onPress={() => study("all")}
-            >
-              <Text style={styles.startStudyText}>Start Studying</Text>
-            </Pressable>
-            <Pressable
-              role="button"
-              disabled={starredCount === 0}
-              accessibilityHint={
-                starredCount === 0 ? undefined : `Studies your ${starredCount} starred cards`
-              }
-              style={({ pressed }) => [
-                styles.studyStarredButton,
-                pressed && styles.pressed,
-                starredCount === 0 && styles.disabled,
-              ]}
-              onPress={() => study("starred")}
-            >
-              <Text style={styles.studyStarredText}>Study starred</Text>
-            </Pressable>
-          </View>
-          {starredCount === 0 && (
-            <Text style={styles.guidance}>Star terms below to create a focused study session.</Text>
-          )}
+          {/* "Start Studying": every card */}
+          <Pressable
+            role="button"
+            style={({ pressed }) => [styles.startStudyButton, pressed && styles.pressed]}
+            onPress={() => study("all")}
+          >
+            <Text style={styles.startStudyText}>Start Studying</Text>
+          </Pressable>
         </View>
         {failed && (
           <Text role="alert" style={styles.errorText}>
             {STAR_ERROR}
           </Text>
         )}
-        <View style={styles.cardList}>
-          {deck.cards.map((card) => (
-            <View key={card.id} style={styles.cards}>
-              {/* The term with its star on the right */}
-              <View style={styles.termRow}>
-                <Text style={styles.term}>{card.term}</Text>
-                <StarButton starred={card.starred} term={card.term} onPress={() => toggle(card)} />
-              </View>
-              <Text style={styles.answer}>{card.answer}</Text>
-            </View>
-          ))}
+
+        {/* Starred Terms, with its own study button (mockup "Study Starred Terms").
+            With nothing starred yet, it explains how to add some. */}
+        <View style={styles.section}>
+          <Text role="heading" style={styles.sectionTitle}>
+            Starred Terms
+          </Text>
+          {starredCount === 0 ? (
+            <Text style={styles.guidance}>Star terms below to create a focused study session.</Text>
+          ) : (
+            <>
+              <Pressable
+                role="button"
+                accessibilityHint={`Studies your ${starredCount} starred ${starredCount === 1 ? "card" : "cards"}`}
+                style={({ pressed }) => [styles.studyStarredButton, pressed && styles.pressed]}
+                onPress={() => study("starred")}
+              >
+                <Text style={styles.studyStarredText}>Study Starred Terms</Text>
+              </Pressable>
+              <View style={styles.cardList}>{starredCards.map(termCard)}</View>
+            </>
+          )}
+        </View>
+
+        {/* Every card in the deck, starred or not, in deck order */}
+        <View style={styles.section}>
+          <Text role="heading" style={styles.sectionTitle}>
+            All Terms
+          </Text>
+          <View style={styles.cardList}>{deck.cards.map(termCard)}</View>
         </View>
       </ScrollView>
       <DeckOptions
@@ -214,13 +226,23 @@ const styles = StyleSheet.create({
     fontSize: 16,
     lineHeight: 24,
   },
-  // Wraps all the term cards
-  cardList: {
-    width: "100%", // width: 345px → full width inside the page padding
-    flexDirection: "column",
-    // align-items: flex-start left out so the cards stay full width
+  // "Starred Terms" or "All Terms": a heading, then its cards
+  section: {
+    alignItems: "flex-start",
     gap: 16,
-    marginTop: 30, // gap between the description section and the cards
+    marginTop: 30, // space above each heading
+  },
+  sectionTitle: {
+    color: "#000",
+    fontFamily: "Inter_600SemiBold",
+    fontSize: 18,
+    lineHeight: 24,
+  },
+  // Wraps a section's term cards
+  cardList: {
+    width: "100%", // full width inside the page padding
+    flexDirection: "column",
+    gap: 16,
   },
   cards: {
     alignSelf: "stretch",
@@ -276,16 +298,11 @@ const styles = StyleSheet.create({
   buttonText: {
     textAlign: "center",
   },
-  // "Study all cards" and "Study starred", side by side.
-  studyOptions: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 12,
-  },
+  // "Study Starred Terms": outlined, a little smaller than Start Studying (mockup)
   studyStarredButton: {
-    minHeight: 40,
-    paddingVertical: 10.5, // 12 minus the 1.5 border (React Native counts borders in the height)
-    paddingHorizontal: 16,
+    minHeight: 32,
+    paddingVertical: 6.5, // 8 minus the 1.5 border (React Native counts borders in the height)
+    paddingHorizontal: 18,
     justifyContent: "center",
     alignItems: "center",
     borderRadius: 12,
@@ -315,8 +332,5 @@ const styles = StyleSheet.create({
   },
   pressed: {
     opacity: 0.8,
-  },
-  disabled: {
-    opacity: 0.4,
   },
 });

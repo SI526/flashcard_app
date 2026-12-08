@@ -1,10 +1,15 @@
 import PopupBackdrop from "@/components/PopupBackdrop";
 import BreakTimeDialog from "@/components/BreakTimeDialog";
 import CardEditor from "@/components/CardEditor";
-import { ORANGE } from "@/constants/theme";
+import { GREEN_800, ORANGE, ORANGE_100 } from "@/constants/theme";
 import CelebrationToast from "@/components/CelebrationToast";
-import Flashcard, { type FlashcardHandle } from "@/components/Flashcard";
-import { GearIcon } from "@/components/Icons";
+import Flashcard, {
+  CARD_BORDER,
+  CARD_RADIUS,
+  type FlashcardHandle,
+  MISSING_TERM_TEXT,
+} from "@/components/Flashcard";
+import { CancelIcon, CheckIcon, GearIcon, ShuffleIcon, UndoIcon } from "@/components/Icons";
 import PageBackground from "@/components/PageBackground";
 import HighFivePopup from "@/components/HighFivePopup";
 import StudySettings from "@/components/StudySettings";
@@ -21,6 +26,9 @@ import { useStreaks } from "@/store/streaks";
 import { router, useLocalSearchParams } from "expo-router";
 import { SymbolView, type SymbolViewProps } from "expo-symbols";
 import {
+  type ComponentProps,
+  type ComponentType,
+  createElement,
   type ReactNode,
   type Ref,
   useEffect,
@@ -32,6 +40,7 @@ import {
 import {
   AccessibilityInfo,
   ActivityIndicator,
+  type ColorValue,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -44,6 +53,7 @@ import {
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, {
   Easing,
+  Extrapolation,
   interpolate,
   type SharedValue,
   useAnimatedStyle,
@@ -229,8 +239,9 @@ function makeFeedback(kind: keyof typeof FEEDBACK_TEXT): Feedback {
   };
 }
 
-// Durations and easings from the prototype.
-const SORT_MS = 380;
+// Durations and easings from the prototype. Marking a card takes twice the
+// prototype's 380ms, so the "Marked as …" card can be seen sliding away.
+const SORT_MS = 760;
 const SORT_EASING = Easing.bezier(0.4, 0, 0.6, 1);
 const UNDO_MS = 480;
 const UNDO_EASING = Easing.bezier(0.2, 0.75, 0.25, 1);
@@ -629,13 +640,19 @@ function StudySession({ communityDeck }: { communityDeck?: Deck }) {
   // Restart Flashcards: clears this session's viewed cards and marks, so the first
   // card appears at 1/N with both counts at 0. The deck, its order and the
   // reminder settings stay as they are. Starred and Keep Reviewing sessions restart
-  // their own cards; "Back to last question" restarts the whole deck.
+  // their own cards; "Back to last question" restarts the whole deck (or, after a
+  // starred session, the starred cards).
   const restart = () => {
     if (lastCardId) {
       router.replace({
         pathname: "/study",
         // Someone else's deck is loaded from Community again.
-        params: { id, restarted: "1", ...(readOnly ? { community: "1" } : {}) },
+        params: {
+          id,
+          restarted: "1",
+          ...(starredOnly ? { mode: "starred" } : {}),
+          ...(readOnly ? { community: "1" } : {}),
+        },
       });
       return;
     }
@@ -673,21 +690,18 @@ function StudySession({ communityDeck }: { communityDeck?: Deck }) {
 
   // Every card is marked: go to the Complete page with the final counts (they
   // add up to the number of cards in the session). Also send the card answered
-  // last, so "Back to last question" can reopen it, and for a Keep Reviewing
-  // session, its cards, so Back to last question stays inside that session.
+  // last, so "Back to last question" can reopen it, and for a Keep Reviewing or
+  // starred session, its cards, so Back to last question stays inside that session.
   const answeredLastId = session.history[session.history.length - 1]?.remaining[0];
   useEffect(() => {
     if (total === 0 || current) return;
-    if (starredOnly) {
-      complete({ id, mode: "starred" });
-      return;
-    }
     complete({
       id,
       known: session.known.join(","),
       learning: session.learning.join(","),
       ...(answeredLastId ? { lastCardId: answeredLastId } : {}),
-      ...(reviewing ? { cards: sessionCardIds.join(",") } : {}),
+      ...(reviewing || starredOnly ? { cards: sessionCardIds.join(",") } : {}),
+      ...(starredOnly ? { mode: "starred" } : {}),
     });
     // Runs when the last card is marked; the lists are read at that moment.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -775,6 +789,7 @@ function StudySession({ communityDeck }: { communityDeck?: Deck }) {
   }
 
   const leaving = action === "learning" ? -1 : action === "known" ? 1 : 0;
+  const upNext = cards.find((card) => card.id === session.remaining[1]);
 
   return (
     <PageBackground>
@@ -840,14 +855,24 @@ function StudySession({ communityDeck }: { communityDeck?: Deck }) {
 
           {current && draft !== null ? (
             <View style={styles.editor}>
-              <CardEditor
-                definition={draft}
-                onChange={setDraft}
-                onDelete={() => setConfirmingDelete(true)}
-                disabled={saving}
-                // A deck always keeps at least one card
-                canDelete={deck.cards.length > 1}
-              />
+              {/* "Edit definition" sits on the same stack as the card (mockup
+                  "Flashcard buttons greyed out when editing") */}
+              <View style={styles.stage}>
+                {session.remaining.length > 1 && (
+                  <View aria-hidden pointerEvents="none" style={[styles.ghostCard, styles.stackEdge]} />
+                )}
+                <CardEditor
+                  definition={draft}
+                  onChange={setDraft}
+                  onDelete={() => setConfirmingDelete(true)}
+                  onCancel={cancelEditing}
+                  onSave={saveEdits}
+                  disabled={saving}
+                  canSave={!definitionMissing}
+                  // A deck always keeps at least one card
+                  canDelete={deck.cards.length > 1}
+                />
+              </View>
               {definitionMissing && (
                 <Text role="alert" style={styles.errorText}>
                   Please enter a definition
@@ -858,22 +883,14 @@ function StudySession({ communityDeck }: { communityDeck?: Deck }) {
                   {SAVE_ERROR}
                 </Text>
               )}
-              <View style={styles.editButtons}>
-                <TextButton
-                  label="Cancel"
-                  onPress={cancelEditing}
-                  disabled={saving}
-                />
-                <TextButton
-                  label="Save"
-                  primary
-                  onPress={saveEdits}
-                  disabled={saving || definitionMissing}
-                />
-              </View>
             </View>
           ) : current ? (
             <View style={styles.stage}>
+              {/* The second card peeking out behind (mockups), while there's more
+                  than one card left. Shuffle draws its own cards instead. */}
+              {action !== "shuffle" && session.remaining.length > 1 && (
+                <View aria-hidden pointerEvents="none" style={[styles.ghostCard, styles.stackEdge]} />
+              )}
               {action === "shuffle" && (
                 <ShuffleGhost progress={shuffleProgress} layer="base" />
               )}
@@ -883,6 +900,12 @@ function StudySession({ communityDeck }: { communityDeck?: Deck }) {
               <ShufflingCard progress={shuffleProgress}>
                 {/* Remount on every choice, undo or deletion, so the card resets its
                     position and appears with the side recorded in the session. */}
+                {/* While a card is being marked, the next one waits underneath (on a
+                    small stack), exactly where it will be, so it's revealed as the
+                    marked card slides away (Sprint 5 mockups). */}
+                {(action === "learning" || action === "known") && (
+                  <NextCardStack card={upNext} readOnly={readOnly} termFirst={termFirst} />
+                )}
                 <SwipeableCard
                   key={`${session.history.length}-${current.id}`}
                   card={current}
@@ -915,7 +938,7 @@ function StudySession({ communityDeck }: { communityDeck?: Deck }) {
           <View style={styles.actions}>
             <IconButton
               label="Still learning"
-              icon={{ ios: "xmark", android: "close", web: "close" }}
+              icon={CancelIcon}
               variant="learning"
               onPress={() => sort("learning")}
               disabled={!current || editing}
@@ -923,24 +946,20 @@ function StudySession({ communityDeck }: { communityDeck?: Deck }) {
             <View style={styles.middleButtons}>
               <IconButton
                 label="Shuffle cards"
-                icon={{ ios: "shuffle", android: "shuffle", web: "shuffle" }}
+                icon={ShuffleIcon}
                 onPress={handleShuffle}
                 disabled={session.remaining.length < 2 || editing}
               />
               <IconButton
                 label="Undo"
-                icon={{
-                  ios: "arrow.uturn.backward",
-                  android: "undo",
-                  web: "undo",
-                }}
+                icon={UndoIcon}
                 onPress={handleUndo}
                 disabled={session.history.length === 0 || editing}
               />
             </View>
             <IconButton
               label="Know"
-              icon={{ ios: "checkmark", android: "check", web: "check" }}
+              icon={CheckIcon}
               variant="known"
               onPress={() => sort("known")}
               disabled={!current || editing}
@@ -1219,12 +1238,16 @@ function SwipeableCard({
   const [startsOffscreen] = useState(enterFromLeft);
   const translateX = useSharedValue(startsOffscreen ? -1.05 * width : 0);
   const opacity = useSharedValue(startsOffscreen ? 0.45 : 1);
+  // 0 while an undone card slides back in from the left, so it doesn't show
+  // "Marked as still learning" on the way; 1 once it's back in place.
+  const showMarks = useSharedValue(startsOffscreen ? 0 : 1);
 
   useEffect(() => {
     if (!startsOffscreen) return;
     opacity.set(withTiming(1, { duration: UNDO_MS, easing: UNDO_EASING }));
     translateX.set(
       withTiming(0, { duration: UNDO_MS, easing: UNDO_EASING }, () => {
+        showMarks.set(1);
         scheduleOnRN(onEntered);
       }),
     );
@@ -1235,7 +1258,6 @@ function SwipeableCard({
   useEffect(() => {
     if (leaving === 0) return;
     const direction = leaving;
-    opacity.set(withTiming(0, { duration: SORT_MS, easing: SORT_EASING }));
     translateX.set(
       withTiming(
         direction * 1.15 * width,
@@ -1270,14 +1292,49 @@ function SwipeableCard({
       scheduleOnRN(onSwipe, direction);
     });
 
-  // Tilts up to 7° as the card reaches the edge of the screen.
-  const swipeStyle = useAnimatedStyle(() => ({
-    opacity: opacity.get(),
-    transform: [
-      { translateX: translateX.get() },
-      { rotate: `${(translateX.get() / (1.15 * width)) * 7}deg` },
-    ],
+  // Tilts 8° by the time it's 40% of the way to the edge (as in the mockups),
+  // then up to 12° as it leaves. It stays solid until it's mostly off screen,
+  // so the "Marked as …" card can be read as it goes.
+  const swipeStyle = useAnimatedStyle(() => {
+    const x = translateX.get();
+    return {
+      opacity:
+        opacity.get() *
+        interpolate(Math.abs(x), [0.6 * width, 1.15 * width], [1, 0], Extrapolation.CLAMP),
+      transform: [
+        { translateX: x },
+        {
+          rotate: `${interpolate(
+            x,
+            [-1.15 * width, -0.4 * width, 0, 0.4 * width, 1.15 * width],
+            [-12, -8, 0, 8, 12],
+            Extrapolation.CLAMP,
+          )}deg`,
+        },
+      ],
+    };
+  });
+
+  // Dragging right turns the card green ("Marked as known"), left turns it
+  // orange ("Marked as still learning"), fully by the point where letting go
+  // counts. The X and check buttons slide it the same way, so it turns too.
+  const knownStyle = useAnimatedStyle(() => ({
+    opacity:
+      showMarks.get() *
+      interpolate(translateX.get(), [0, SWIPE_DISTANCE], [0, 1], Extrapolation.CLAMP),
   }));
+  const learningStyle = useAnimatedStyle(() => ({
+    opacity:
+      showMarks.get() *
+      interpolate(-translateX.get(), [0, SWIPE_DISTANCE], [0, 1], Extrapolation.CLAMP),
+  }));
+
+  // The side showing right now, repeated on the colored card.
+  const faceText = showingTerm
+    ? card.term.trim() === ""
+      ? MISSING_TERM_TEXT
+      : card.term
+    : card.answer;
 
   // The deck store saves the back of a card as 'answer'; the card calls it 'definition'.
   return (
@@ -1294,8 +1351,89 @@ function SwipeableCard({
           starred={card.starred}
           onToggleStar={onToggleStar}
         />
+        <MarkedCard kind="known" text={faceText} style={knownStyle} />
+        <MarkedCard kind="learning" text={faceText} style={learningStyle} />
       </Animated.View>
     </GestureDetector>
+  );
+}
+
+const MARKED = {
+  known: {
+    label: "Marked as known",
+    card: { backgroundColor: "#C6E8CD", borderColor: GREEN_800 },
+    badge: { background: "#EAF7ED", border: "#2E9E4B", text: "#2E9E4B" },
+  },
+  learning: {
+    label: "Marked as still learning",
+    card: { backgroundColor: ORANGE_100, borderColor: ORANGE },
+    badge: { background: "#FFF4EA", border: ORANGE, text: ORANGE },
+  },
+} as const;
+
+// The colored card laid over a card being marked (Sprint 5 mockups "Known" and
+// "Still Learning"): the same text, tinted green or orange, with a "Marked as …"
+// badge in the top corner that stays on screen as the card leaves. Screen
+// readers get the "Know" / "Still learning" message instead, so it's hidden.
+function MarkedCard({
+  kind,
+  text,
+  style,
+}: {
+  kind: "known" | "learning";
+  text: string;
+  style: ComponentProps<typeof Animated.View>["style"];
+}) {
+  const marked = MARKED[kind];
+  return (
+    <Animated.View
+      aria-hidden
+      pointerEvents="none"
+      style={[styles.markedCard, marked.card, style]}
+    >
+      <View
+        style={[
+          styles.markedBadge,
+          kind === "known" ? styles.markedBadgeLeft : styles.markedBadgeRight,
+          { backgroundColor: marked.badge.background, borderColor: marked.badge.border },
+        ]}
+      >
+        <Text style={[styles.markedBadgeText, { color: marked.badge.text }]}>
+          {marked.label}
+        </Text>
+        <CheckIcon color={marked.badge.text} size={14} />
+      </View>
+      <Text style={styles.markedText}>{text}</Text>
+    </Animated.View>
+  );
+}
+
+// The next card, waiting under the one being marked (on top of the stack's
+// back card). It can't be touched; it's replaced
+// by the real (identical) card once the marked one is gone. The edit and star
+// buttons are drawn but do nothing, so nothing jumps when it takes over.
+function NextCardStack({
+  card,
+  readOnly,
+  termFirst,
+}: {
+  card: Card | undefined;
+  readOnly: boolean;
+  termFirst: boolean;
+}) {
+  if (!card) return null;
+  return (
+    <View aria-hidden pointerEvents="none" style={styles.stageFill}>
+      <Flashcard
+        term={card.term}
+        definition={card.answer}
+        showingTerm={termFirst}
+        disabled
+        onEdit={readOnly ? undefined : () => {}}
+        starred={card.starred}
+        onToggleStar={readOnly ? undefined : () => {}}
+      />
+    </View>
   );
 }
 
@@ -1321,17 +1459,27 @@ function DeleteConfirmation({
       <View style={styles.backdrop}>
         <PopupBackdrop />
         <View style={styles.dialog} role="alertdialog" aria-modal>
-          <Text style={styles.dialogTitle}>
-            Delete this card from your deck?
-          </Text>
-          <Text style={styles.dialogText}>This can’t be undone.</Text>
-          <TextButton label="Cancel" primary onPress={onCancel} wide />
-          <TextButton
-            label="Delete card"
+          <View style={styles.dialogTextGroup}>
+            <Text style={styles.dialogTitle}>Delete this card?</Text>
+            <Text style={styles.dialogText}>
+              This card will be permanently removed from your study set. This action cannot
+              be undone.
+            </Text>
+          </View>
+          <Pressable
+            role="button"
             onPress={onConfirm}
-            wide
-            destructive
-          />
+            style={({ pressed }) => [styles.dialogDelete, pressed && styles.dialogPressed]}
+          >
+            <Text style={styles.dialogDeleteText}>Delete card</Text>
+          </Pressable>
+          <Pressable
+            role="button"
+            onPress={onCancel}
+            style={({ pressed }) => [styles.dialogCancel, pressed && styles.dialogPressed]}
+          >
+            <Text style={styles.dialogCancelText}>Cancel</Text>
+          </Pressable>
         </View>
       </View>
     </Modal>
@@ -1340,7 +1488,8 @@ function DeleteConfirmation({
 
 type IconButtonProps = {
   label: string;
-  icon: SymbolViewProps["name"];
+  // A system symbol by name, or one of our own SVG icons (shuffle, undo).
+  icon: SymbolViewProps["name"] | ComponentType<{ color: ColorValue; size?: number }>;
   onPress: () => void;
   disabled?: boolean;
   // "learning" is filled orange (X), "known" filled green (check);
@@ -1368,14 +1517,16 @@ function IconButton({
         variant === "known" && styles.iconButtonKnown,
         pressed &&
           (filled ? styles.iconButtonFilledPressed : styles.iconButtonPressed),
-        disabled && styles.disabled,
+        // Greyed out (e.g. while editing a definition, as in the mockup)
+        disabled && (filled ? styles.iconButtonFilledDisabled : styles.iconButtonOutlineDisabled),
       ]}
     >
-      <SymbolView
-        name={icon}
-        size={22}
-        tintColor={filled ? "#FFFFFF" : ORANGE}
-      />
+      {typeof icon === "function" ? (
+        // The SVGs have padding inside their 24×24 box, so they're drawn at full size.
+        createElement(icon, { color: filled ? "#FFFFFF" : ORANGE, size: 24 })
+      ) : (
+        <SymbolView name={icon} size={22} tintColor={filled ? "#FFFFFF" : ORANGE} />
+      )}
     </Pressable>
   );
 }
@@ -1573,10 +1724,61 @@ const styles = StyleSheet.create({
   },
   ghostCard: {
     ...StyleSheet.absoluteFill,
-    borderRadius: 8,
+    borderRadius: CARD_RADIUS,
     borderWidth: 1,
-    borderColor: "#E5C5A9",
+    borderColor: CARD_BORDER,
     backgroundColor: "#FFFFFF",
+  },
+  // The second card of the stack, peeking out to the right and below the card
+  // (mockup "Study Milestone Mascot Celebrations").
+  stackEdge: {
+    transform: [{ translateX: 10 }, { translateY: 5 }],
+    boxShadow: "0 4px 12px 0 rgba(19, 25, 39, 0.14)",
+  },
+  // Same size, corners and text placement as the Flashcard underneath.
+  markedCard: {
+    ...StyleSheet.absoluteFill,
+    alignItems: "center",
+    justifyContent: "center",
+    overflow: "hidden",
+    paddingTop: 56,
+    paddingBottom: 48,
+    paddingHorizontal: 24,
+    borderRadius: CARD_RADIUS,
+    borderWidth: 1,
+    boxShadow: "0 8px 24px 0 rgba(19, 25, 39, 0.18)",
+  },
+  markedText: {
+    color: "#131927",
+    fontFamily: "Inter_400Regular",
+    fontSize: 16,
+    lineHeight: 24,
+    textAlign: "center",
+  },
+  // "Marked as known ✓" / "Marked as still learning ✓"
+  markedBadge: {
+    position: "absolute",
+    top: 14,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingVertical: 4,
+    paddingHorizontal: 10,
+    borderRadius: 999,
+    borderWidth: 1.5,
+  },
+  // On the side that stays on screen longest: left when sliding right, and the
+  // other way around.
+  markedBadgeLeft: {
+    left: 14,
+  },
+  markedBadgeRight: {
+    right: 14,
+  },
+  markedBadgeText: {
+    fontFamily: "Inter_600SemiBold",
+    fontSize: 11,
+    lineHeight: 14,
   },
   // Near the bottom of the screen, clear of the card and buttons.
   feedbackSlot: {
@@ -1617,10 +1819,6 @@ const styles = StyleSheet.create({
   editor: {
     width: "100%",
     alignItems: "center",
-    gap: 12,
-  },
-  editButtons: {
-    flexDirection: "row",
     gap: 12,
   },
   errorText: {
@@ -1678,6 +1876,15 @@ const styles = StyleSheet.create({
   iconButtonFilledPressed: {
     opacity: 0.8,
   },
+  // Disabled: the filled X and check fade to a muted color; shuffle and undo
+  // turn grey (mockup "Flashcard buttons greyed out when editing").
+  iconButtonFilledDisabled: {
+    opacity: 0.45,
+  },
+  iconButtonOutlineDisabled: {
+    opacity: 0.5,
+    backgroundColor: "#E5E7EA", // Grey-200
+  },
   disabled: {
     opacity: 0.4,
   },
@@ -1720,23 +1927,65 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     padding: 24,
   },
+  // "Delete this card?" (Sprint 5 wireframe "Delete Card Confirmation")
   dialog: {
     width: "100%",
-    maxWidth: 360,
-    gap: 12,
-    padding: 24,
-    borderRadius: 12,
-    backgroundColor: "#FFFFFF",
+    maxWidth: 350,
+    gap: 16,
+    paddingVertical: 28,
+    paddingHorizontal: 24,
+    borderRadius: 16,
+    backgroundColor: "#F9FAFB", // Grey-50
+    boxShadow: "0 8px 32px 0 rgba(19, 25, 39, 0.19)",
+  },
+  dialogTextGroup: {
+    gap: 8,
+    marginBottom: 8,
   },
   dialogTitle: {
-    color: "#000000",
-    fontSize: 17,
-    fontWeight: "600",
+    color: "#131927",
     textAlign: "center",
+    fontFamily: "Inter_600SemiBold",
+    fontSize: 16,
+    lineHeight: 24,
   },
   dialogText: {
-    color: "#555555",
-    fontSize: 13,
+    color: "#6D717F",
     textAlign: "center",
+    fontFamily: "Inter_400Regular",
+    fontSize: 14,
+    lineHeight: 20,
+  },
+  // Filled orange in the wireframe (not red), with Cancel outlined below it.
+  dialogDelete: {
+    height: 48,
+    justifyContent: "center",
+    alignItems: "center",
+    borderRadius: 12,
+    backgroundColor: ORANGE,
+  },
+  dialogDeleteText: {
+    color: "#FFFFFF",
+    fontFamily: "Inter_600SemiBold",
+    fontSize: 16,
+    lineHeight: 20,
+  },
+  dialogCancel: {
+    height: 48,
+    justifyContent: "center",
+    alignItems: "center",
+    borderRadius: 12,
+    borderWidth: 1.5,
+    borderColor: ORANGE,
+    backgroundColor: "#FFFFFF",
+  },
+  dialogCancelText: {
+    color: ORANGE,
+    fontFamily: "Inter_600SemiBold",
+    fontSize: 16,
+    lineHeight: 20,
+  },
+  dialogPressed: {
+    opacity: 0.8,
   },
 });
